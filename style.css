@@ -385,7 +385,9 @@ html, body {
   justify-content: center;
   gap: 18px;
 }
-.detail[data-kind="climate"] { --kind: var(--accent); }
+.detail[data-kind="climate"], .detail[data-kind="cover"] { --kind: var(--accent); }
+.detail[data-kind="cover"] .detail-caption { font-size: 26px; color: var(--kind); }
+.detail-readout.is-word { font-size: 64px; }
 
 .detail-readout {
   font-family: var(--font-display);

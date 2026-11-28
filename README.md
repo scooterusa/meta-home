@@ -4,7 +4,7 @@ A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×60
 
 - **Rooms** load automatically from your Home Assistant areas
 - **Lights and switches** with a single pinch, plus brightness on dimmable lights (swipe left/right)
-- **Garage doors** (HA `cover` entities): open / close / see state, with a "pinch again to confirm" step so you can't trigger one by accident
+- **Garage doors** (HA `cover` entities): status (Open / Opening / Closing / Closed), − / + and a position slider (set it to any % open), plus Open/Close and Stop buttons
 - **Heating / air conditioning** (HA `climate` entities): target temperature (single setpoint or low–high range), on/off, HVAC mode (heat / cool / auto…) and fan mode
 - **Alarmo / alarm panel** (`alarm_control_panel`): live status, arm Home / Away / Night and disarm, with an on-screen keypad when the panel needs a code
 - **Quick-access tiles** on Home for Alarm, Garage Doors, Climate, All Lights and All Switches, in addition to your Home Assistant areas
@@ -88,7 +88,7 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 | `domains` | light, switch, cover, climate, alarm_control_panel | Which kinds of device to show. `fan`, `scene` and `script` also work if you add them |
 | `showGroups` | `true` | Show the Alarm / Garage Doors / Climate / All Lights / All Switches tiles on Home |
 | `coverClasses` | `null` (all covers) | Limit covers by HA device class, e.g. `['garage']` |
-| `confirmCovers` / `confirmClasses` / `confirmMs` | `true` / garage, gate, door / `3000` | Require a second pinch before a garage-type cover moves |
+| `coverStep` | `10` | % per + / − press on the garage door position slider |
 | `tempUnit` | `'F'` | `'F'` or `'C'`. Only used for fallback limits when a thermostat doesn't report its own min / max / step |
 | `maxCodeLength` | `8` | Longest code the alarm keypad accepts |
 | `dimmableOpensDetail` | `true` | `false` makes a pinch on a dimmable light just toggle it |
@@ -124,6 +124,7 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 | Rooms appear as "Lights", "Switches"… | Devices aren't assigned to areas, or the token can't read areas |
 | Alarm tile missing | No `alarm_control_panel.*` entity is visible to your token. Alarmo creates one per area plus a master |
 | "Invalid alarm code provided" | Wrong code. Alarmo codes are numeric; text codes can't be typed on the keypad |
+| A room is missing or shows the wrong things | Rooms are controlled by `ROOMS` in `app.js`. Each rule matches the area name and lists regexes for the entities to show. Adjust the regexes to match your entity names |
 | Garage door doesn't appear | Check `coverClasses` in `app.js`, or that the door is exposed as a `cover.*` entity in Home Assistant |
 | D-pad does nothing | No Samsung `remote.*` entity. See [TV remote](#samsung-tv-remote) |
 | App icon doesn't show | Check `https://YOUR-PROJECT.vercel.app/icon-96.png` loads, then remove and re-add the web app on the glasses |
@@ -131,3 +132,8 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 ## Disclaimer
 
 An independent hobby project. Not affiliated with or endorsed by Meta, Home Assistant / Nabu Casa, Samsung or Vercel. Use at your own risk: you're responsible for the security of your own home setup.
+
+
+## Choosing what each room shows
+
+`app.js` has a `ROOMS` list (and `HIDE_EVERYWHERE` for devices to hide in every room). A rule can hide a room entirely, or restrict it to a whitelist of entities (matched against entity ID + friendly name), in the order listed. Rooms with no rule show lights, switches, covers, climate and alarm entities as normal. Buttons, helper toggles and sensors only appear in rooms whose rule lists them. The Living Room rule also adds an **All Lights** tile that switches its lights together.

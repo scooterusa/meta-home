@@ -37,6 +37,10 @@
     <symbol id="i-scene" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
     <symbol id="i-run" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
     <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="12" cy="6" r="2.5"/><path d="M12 10v6M8 20l4-4 4 4M7 12.5l5-2.5 5 2.5"/></symbol>
+    <symbol id="i-touch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8"/><path d="M7 16h10M7 18.5h10"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
     <symbol id="i-blinds" viewBox="0 0 24 24"><path d="M4 4h16"/><path d="M6 4v14M18 4v14"/><path d="M6 8h12M6 12h12M6 16h12"/></symbol>
@@ -78,13 +82,16 @@
           </div>
           <p class="detail-caption" id="detailCaption"></p>
           <div class="adjust focusable" id="adjust" role="slider" tabindex="0" aria-label="Adjust value" data-autofocus>
-            <svg class="ico" aria-hidden="true"><use href="#i-left"/></svg>
+            <svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg>
             <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
-            <svg class="ico rot-90" aria-hidden="true"><use href="#i-chev"/></svg>
+            <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
           </div>
           <div class="detail-actions">
             <button type="button" class="key focusable detail-power" id="detailPower">
               <svg class="ico" aria-hidden="true"><use href="#i-power"/></svg><span class="key-label" id="detailPowerLabel">Turn off</span>
+            </button>
+            <button type="button" class="key focusable" id="detailStop" hidden>
+              <svg class="ico" aria-hidden="true"><use href="#i-touch"/></svg><span class="key-label">Stop</span>
             </button>
             <button type="button" class="key focusable" id="detailMode" hidden>
               <svg class="ico" aria-hidden="true"><use href="#i-mode"/></svg><span class="key-label" id="detailModeLabel">Mode</span>

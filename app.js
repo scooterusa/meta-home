@@ -42,6 +42,9 @@
     // Which kinds of entity to show. Add 'fan', 'scene' or 'script' back if you want them
     // (the proxy in api/ha.js already allows them).
     domains: ['light', 'switch', 'cover', 'climate', 'alarm_control_panel'],
+    // Extra kinds of entity that can appear ONLY in rooms that have a rule in ROOMS below
+    // (buttons, helper toggles, and read-only sensors such as occupancy).
+    extraDomains: ['button', 'input_button', 'input_boolean', 'binary_sensor', 'sensor'],
 
     showGroups: true,          // quick-access tiles on Home: Alarm, Garage, Climate, All Lights, All Switches
     dimmableOpensDetail: true, // false = dimmable lights simply toggle like switches
@@ -50,10 +53,7 @@
 
     // Covers: null = show every cover. Or restrict, e.g. ['garage', 'gate'] (HA device_class).
     coverClasses: null,
-    // Covers with these device classes (or none set) need a second pinch before they move.
-    confirmCovers: true,
-    confirmClasses: ['garage', 'gate', 'door'],
-    confirmMs: 3000,           // how long the "pinch again" prompt stays armed
+    coverStep: 10,             // % per + / - press on a cover (garage door) position slider
 
     // Only used for fallback limits when a thermostat doesn't report min/max/step: 'F' or 'C'.
     tempUnit: 'F',
@@ -72,6 +72,54 @@
       back: ['Escape', 'Backspace', 'GoBack', 'BrowserBack'],
     },
   };
+
+  /* ---------------------------------------------------------------------
+     Room rules — control exactly what each room shows.
+
+     A room is matched by its Home Assistant area name (case-insensitive).
+       hide: true     remove the room entirely
+       show: [...]    ONLY entities matching one of these are shown, in this order.
+                      Each item is a regex tested against "entity_id friendly name"
+                      (lower-case, underscores as spaces, e.g. "light.bedroom light bedroom light"),
+                      or an array of regexes that must ALL match.
+       hideMatch      regexes that remove an entity even if it matched show
+       allLights      adds an "All Lights" tile that switches every light in the room together
+     Rooms with no rule (e.g. "Wall Switch - Living room") show lights, switches, covers,
+     climate and alarm entities as normal.
+     --------------------------------------------------------------------- */
+  const HIDE_EVERYWHERE = [/an?thom/, /rf ?ir\b/, /human presence/, /led indicat/];
+
+  const LIGHT = /^light\./;
+  const ROOMS = [
+    { area: /^bedroom ?1$/, hide: true },
+    { area: /^laundry/, hide: true },
+    { area: /^back ?yard\b.*zone ?4$/, hide: true },
+
+    { area: /^bathroom$/,
+      show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery/] },
+    { area: /^bedroom$/,
+      show: [LIGHT, /echo show.*power/, /^switch\..*echo show/, /xeno ?assist.*mute/, /xeno ?assist.*refresh/] },
+    { area: /^computer ?room$/,
+      show: [LIGHT, /override/] },
+    { area: /^front ?yard$/,
+      show: [/flood/] },
+    { area: /^garage$/,
+      show: [/^cover\./, /light/] },
+    { area: /^hallway$/,
+      show: [/^climate\./, LIGHT] },
+    { area: /^kitchen$/,
+      show: [LIGHT] },
+    { area: /^living ?room$/, allLights: true,
+      show: [
+        [LIGHT, /front.*right|right.*front/],
+        [LIGHT, /back.*right|right.*back/],
+        [LIGHT, /front.*left|left.*front/],
+        /echo show.*power/, /^switch\..*echo show/,
+        /xeno ?assist.*mute/, /xeno ?assist.*refresh/,
+      ] },
+  ];
+
+  const ALL_DOMAINS = [...CONFIG.domains, ...CONFIG.extraDomains];
 
   // Samsung TV: prefer media_player services, fall back to remote KEY_* codes.
   const TV_ACTIONS = {
@@ -96,16 +144,17 @@
   const DOMAIN_ICON = {
     light: 'bulb', switch: 'plug', fan: 'fan', climate: 'thermo',
     scene: 'scene', script: 'run', cover: 'blinds', alarm_control_panel: 'shield',
+    button: 'touch', input_button: 'touch', input_boolean: 'plug', binary_sensor: 'motion', sensor: 'motion',
   };
-  const TOGGLEABLE = ['light', 'switch', 'fan'];
+  const TOGGLEABLE = ['light', 'switch', 'fan', 'input_boolean'];
 
   // Quick-access groups on the Home screen (each is built from every entity of one domain).
   const GROUPS = [
     { id: '_alarm',    kind: 'alarm',    name: 'Alarm',        domain: 'alarm_control_panel', icon: 'shield' },
     { id: '_garage',   kind: 'garage',   name: 'Garage Doors', domain: 'cover',               icon: 'garage' },
     { id: '_climate',  kind: 'climate',  name: 'Climate',      domain: 'climate',             icon: 'thermo' },
-    { id: '_lights',   kind: 'lights',   name: 'All Lights',   domain: 'light',               icon: 'bulb' },
-    { id: '_switches', kind: 'switches', name: 'All Switches', domain: 'switch',              icon: 'plug' },
+    { id: '_lights',   kind: 'lights',   name: 'All Lights',   domain: 'light',               icon: 'bulb', curated: true },
+    { id: '_switches', kind: 'switches', name: 'All Switches', domain: 'switch',              icon: 'plug', curated: true },
   ];
 
   const HVAC_LABEL = {
@@ -139,7 +188,7 @@
   const AREA_TEMPLATE =
     `{% set ns = namespace(out=[]) %}` +
     `{% for a in areas() %}` +
-    `{% set e = area_entities(a) | select('match', '(${CONFIG.domains.join('|')})[.]') | list %}` +
+    `{% set e = area_entities(a) | select('match', '(${ALL_DOMAINS.join('|')})[.]') | list %}` +
     `{% if e | count > 0 %}{% set ns.out = ns.out + [{'id': a, 'name': area_name(a), 'entities': e}] %}{% endif %}` +
     `{% endfor %}{{ ns.out | tojson }}`;
 
@@ -168,6 +217,7 @@
       fill: $('#meterFill'),
       power: $('#detailPower'),
       powerLabel: $('#detailPowerLabel'),
+      stop: $('#detailStop'),
       mode: $('#detailMode'),
       modeLabel: $('#detailModeLabel'),
       fan: $('#detailFan'),
@@ -198,7 +248,6 @@
     alarm: null,    // { id, from: 'home' | 'room' }
     codeFor: null,  // { action }
     code: '',
-    confirm: null,  // { id, svc, timer } — garage "pinch again" prompt
   };
 
   /* ---------------------------------------------------------------------
@@ -231,19 +280,44 @@
     state.entities = new Map(list.map((s) => [s.entity_id, s]));
   }
 
-  // Keep only entities of the configured domains (and the configured cover classes).
+  const entText = (id) =>
+    `${id} ${state.entities.get(id)?.attributes?.friendly_name || ''}`.toLowerCase().replace(/_/g, ' ');
+  const hiddenEverywhere = (id) => HIDE_EVERYWHERE.some((re) => re.test(entText(id)));
+  const ruleHit = (item, text) => (Array.isArray(item) ? item.every((re) => re.test(text)) : item.test(text));
+  const roomRule = (name) => {
+    const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return ROOMS.find((r) => r.area.test(n));
+  };
+
+  // Entities allowed outside rule rooms: configured domains (and cover classes), minus hidden ones.
   function isShown(id) {
-    if (!CONFIG.domains.includes(domainOf(id))) return false;
+    if (!CONFIG.domains.includes(domainOf(id)) || hiddenEverywhere(id)) return false;
     if (domainOf(id) === 'cover' && CONFIG.coverClasses) {
       return CONFIG.coverClasses.includes(state.entities.get(id)?.attributes?.device_class);
     }
     return true;
   }
 
+  // Apply the room rules: drop hidden rooms, whitelist entities in ruled rooms, order as listed.
   function normalizeAreas(areas) {
-    return areas
-      .map((a) => ({ ...a, entities: a.entities.filter((id) => state.entities.has(id) && isShown(id)) }))
-      .filter((a) => a.entities.length);
+    const out = [];
+    for (const a of areas) {
+      const rule = roomRule(a.name);
+      if (rule?.hide) continue;
+      let ents = a.entities.filter((id) => state.entities.has(id) && ALL_DOMAINS.includes(domainOf(id)) && !hiddenEverywhere(id));
+      if (rule) {
+        const rank = (id) => (rule.show || []).findIndex((it) => ruleHit(it, entText(id)));
+        ents = ents
+          .filter((id) => rank(id) >= 0 && !(rule.hideMatch || []).some((re) => re.test(entText(id))))
+          .sort((x, y) => rank(x) - rank(y) || displayName(x).localeCompare(displayName(y)));
+      } else {
+        ents = ents.filter(isShown);
+      }
+      if (!ents.length) continue;
+      const lights = ents.filter((id) => domainOf(id) === 'light');
+      out.push({ ...a, entities: ents, allLights: !!rule?.allLights && lights.length > 1 });
+    }
+    return out;
   }
 
   async function fetchAreas() {
@@ -274,12 +348,13 @@
   function buildGroups() {
     if (!CONFIG.showGroups || state.areas.some((a) => a.fallback)) return [];
     const ids = [...state.entities.keys()].filter(isShown);
+    const displayed = new Set(state.areas.flatMap((a) => a.entities)); // lights/switches: only what rooms show
     return GROUPS
       .filter((g) => CONFIG.domains.includes(g.domain))
       .map((g) => ({
         id: g.id, kind: g.kind, name: g.name, icon: g.icon, group: true,
         entities: ids
-          .filter((id) => domainOf(id) === g.domain)
+          .filter((id) => domainOf(id) === g.domain && (!g.curated || displayed.has(id)))
           .sort((a, b) => displayName(a).localeCompare(displayName(b))),
       }))
       .filter((g) => g.entities.length);
@@ -320,7 +395,7 @@
   }
 
   const hasDetail = (id) =>
-    domainOf(id) === 'climate' || domainOf(id) === 'alarm_control_panel' ||
+    domainOf(id) === 'climate' || domainOf(id) === 'alarm_control_panel' || domainOf(id) === 'cover' ||
     (CONFIG.dimmableOpensDetail && isDimmable(id));
 
   const icon = (name, cls = '') =>
@@ -359,7 +434,21 @@
   function entityStatus(id) {
     const s = state.entities.get(id);
     const d = domainOf(id);
+    if (d === 'button' || d === 'input_button') { // buttons report "unknown" until pressed
+      return s?.state === 'unavailable' || !s ? { text: 'Offline', on: false, na: true } : { text: 'Press', on: false };
+    }
     if (isOffline(s)) return { text: 'Offline', on: false, na: true };
+    if (d === 'binary_sensor') {
+      const words = {
+        occupancy: ['Occupied', 'Clear'], motion: ['Motion', 'Clear'], presence: ['Present', 'Away'],
+        door: ['Open', 'Closed'], window: ['Open', 'Closed'], garage_door: ['Open', 'Closed'],
+      }[s.attributes?.device_class] || ['On', 'Off'];
+      return { text: s.state === 'on' ? words[0] : words[1], on: s.state === 'on' };
+    }
+    if (d === 'sensor') {
+      const unit = s.attributes?.unit_of_measurement;
+      return { text: `${s.state}${unit ? ` ${unit}` : ''}`, on: false };
+    }
     if (d === 'scene') return { text: 'Activate', on: false };
     if (d === 'script') return { text: s.state === 'on' ? 'Running' : 'Run', on: s.state === 'on' };
 
@@ -375,9 +464,6 @@
     }
 
     if (d === 'cover') {
-      if (state.confirm?.id === id) {
-        return { text: state.confirm.svc === 'open_cover' ? 'Pinch: open' : 'Pinch: close', on: true, alert: true };
-      }
       const text = { open: 'Open', closed: 'Closed', opening: 'Opening…', closing: 'Closing…' }[s.state] || cap(s.state);
       return { text, on: s.state !== 'closed' };
     }
@@ -488,6 +574,12 @@
       more: hasDetail(id),
       onSelect: () => selectEntity(id, 'room'),
     }));
+    if (area.allLights) {
+      tiles.unshift(makeTile({
+        key: '__all', name: 'All Lights', meta: '', iconName: 'bulb',
+        extraClass: 'tile-feature', onSelect: toggleRoomLights,
+      }));
+    }
     dom.roomGrid.replaceChildren(...tiles);
     refreshVisible();
   }
@@ -514,6 +606,11 @@
       }
     }
     for (const tile of dom.roomGrid.querySelectorAll('.tile')) {
+      if (tile.dataset.key === '__all') {
+        const s = roomLightsStatus();
+        setTileStatus(tile, s.text, s.on, false, false);
+        continue;
+      }
       const s = entityStatus(tile.dataset.key);
       setTileStatus(tile, s.text, s.on, s.na, s.alert);
     }
@@ -544,7 +641,6 @@
      Views & navigation
      --------------------------------------------------------------------- */
   function openView(name, title, focusTarget) {
-    clearConfirm();
     if (state.view === 'home' && name !== 'home') state.homeFocus = document.activeElement;
     for (const [key, el] of Object.entries(dom.views)) el.hidden = key !== name;
     state.view = name;
@@ -572,8 +668,12 @@
   function selectEntity(id) {
     const d = domainOf(id);
     if (d === 'alarm_control_panel') return openAlarm(id, 'room');
-    if (d === 'cover') return pressCover(id);
     if (hasDetail(id)) return openDetail(id);
+    if (d === 'button' || d === 'input_button') return pressButton(id);
+    if (d === 'binary_sensor' || d === 'sensor') {
+      toast(`${displayName(id, state.room?.group ? '' : state.room?.name)}: ${entityStatus(id).text}`);
+      return;
+    }
     return toggleEntity(id);
   }
 
@@ -670,56 +770,57 @@
     schedulePoll(700);
   }
 
-  /* ---------------------------------------------------------------------
-     Actions: garage doors / covers
-     A first pinch arms a prompt; a second pinch within confirmMs moves the door.
-     --------------------------------------------------------------------- */
-  const COVER_STOP = 8; // HA cover supported_features bit
-
-  function needsConfirm(id) {
-    if (!CONFIG.confirmCovers) return false;
-    const dc = state.entities.get(id)?.attributes?.device_class;
-    return !dc || CONFIG.confirmClasses.includes(dc);
-  }
-
-  function clearConfirm() {
-    if (!state.confirm) return;
-    clearTimeout(state.confirm.timer);
-    state.confirm = null;
-  }
-
-  function startConfirm(id, svc) {
-    clearConfirm();
-    state.confirm = {
-      id, svc,
-      timer: setTimeout(() => { state.confirm = null; refreshVisible(); }, CONFIG.confirmMs),
-    };
-    toast(`Pinch again to ${svc === 'open_cover' ? 'open' : 'close'}`);
-    refreshVisible();
-  }
-
-  async function pressCover(id) {
+  async function pressButton(id) {
     const s = state.entities.get(id);
-    if (isOffline(s)) { toast('Device offline', true); return; }
+    if (!s || s.state === 'unavailable') { toast('Device offline', true); return; }
+    const res = await safely(() => callService(domainOf(id), 'press', { entity_id: id }));
+    if (res !== null) toast(`${displayName(id, state.room?.group ? '' : state.room?.name)} ✓`);
+    schedulePoll(900);
+  }
 
-    if (s.state === 'opening' || s.state === 'closing') {
-      if ((s.attributes?.supported_features ?? 0) & COVER_STOP) {
-        await safely(() => callService('cover', 'stop_cover', { entity_id: id }));
-        schedulePoll(600);
-      } else {
-        toast(s.state === 'opening' ? 'Door is opening' : 'Door is closing');
-      }
-      return;
-    }
+  // The "All Lights" tile in a room: any light on → turn all off, otherwise turn all on.
+  const roomLights = () => (state.room?.entities || []).filter((id) => domainOf(id) === 'light' && !isOffline(state.entities.get(id)));
 
-    const svc = s.state === 'closed' ? 'open_cover' : 'close_cover';
-    if (needsConfirm(id) && state.confirm?.id !== id) { startConfirm(id, svc); return; }
-    clearConfirm();
+  function roomLightsStatus() {
+    const lights = roomLights();
+    const on = lights.filter((id) => state.entities.get(id).state === 'on').length;
+    return { text: on ? `${on} of ${lights.length} on` : 'All off', on: on > 0 };
+  }
 
-    s.state = svc === 'open_cover' ? 'opening' : 'closing'; // optimistic
+  async function toggleRoomLights() {
+    const lights = roomLights();
+    if (!lights.length) { toast('Lights offline', true); return; }
+    const turnOff = lights.some((id) => state.entities.get(id).state === 'on');
+    for (const id of lights) state.entities.get(id).state = turnOff ? 'off' : 'on'; // optimistic
     refreshVisible();
-    await safely(() => callService('cover', svc, { entity_id: id }));
-    schedulePoll(800);
+    await safely(() => callService('light', turnOff ? 'turn_off' : 'turn_on', { entity_id: lights }));
+    schedulePoll(700);
+  }
+
+  /* ---------------------------------------------------------------------
+     Covers (garage doors) use the adjust screen: - / + and a position slider (see below)
+     --------------------------------------------------------------------- */
+  const COVER_POSITION = 4; // HA cover supported_features bits
+  const COVER_STOP = 8;
+  let coverBusy = false;
+
+  async function moveCover(svc) {
+    const det = state.detail;
+    if (!det || coverBusy) return;
+    coverBusy = true;
+    try {
+      await safely(() => callService('cover', svc, { entity_id: det.id }));
+    } finally {
+      coverBusy = false;
+    }
+    schedulePoll(700);
+  }
+
+  async function detailStop() {
+    const det = state.detail;
+    if (!det) return;
+    await safely(() => callService('cover', 'stop_cover', { entity_id: det.id }));
+    schedulePoll(500);
   }
 
   /* ---------------------------------------------------------------------
@@ -730,7 +831,7 @@
 
   function detailModel(id) {
     const s = state.entities.get(id);
-    const kind = domainOf(id) === 'climate' ? 'climate' : 'light';
+    const kind = domainOf(id) === 'climate' ? 'climate' : domainOf(id) === 'cover' ? 'cover' : 'light';
     if (isOffline(s)) {
       return {
         kind, unavailable: true, on: false, value: 0, min: 0, max: 100, meterMin: 0, meterMax: 100,
@@ -745,8 +846,20 @@
         kind, on, value,
         min: CONFIG.brightnessStep, max: 100, meterMin: 0, meterMax: 100,
         step: CONFIG.brightnessStep, unit: '%',
-        caption: on ? 'Brightness · ◀ ▶ adjust' : 'Off · ▶ to turn on',
+        caption: on ? 'Brightness · − + adjust' : 'Off · + to turn on',
         modes: [], fanModes: [],
+      };
+    }
+    if (kind === 'cover') {
+      const pos = a.current_position;
+      const hasPos = pos != null || !!((a.supported_features ?? 0) & COVER_POSITION);
+      const status = { open: 'Open', closed: 'Closed', opening: 'Opening', closing: 'Closing' }[s.state] || cap(s.state);
+      return {
+        kind, on: s.state !== 'closed', hasPos, status,
+        canStop: !!((a.supported_features ?? 0) & COVER_STOP),
+        value: pos ?? (s.state === 'closed' ? 0 : 100),
+        min: 0, max: 100, meterMin: 0, meterMax: 100, step: CONFIG.coverStep, unit: '%',
+        caption: `Status: ${status}`, modes: [], fanModes: [],
       };
     }
     const F = CONFIG.tempUnit === 'F';
@@ -790,9 +903,11 @@
     const off = !m.on && m.kind === 'light';
     const d = dom.detail;
     d.root.dataset.kind = m.kind;
-    d.value.textContent = m.unavailable ? '--' : off ? 'Off'
+    const coverWord = m.kind === 'cover' && !m.hasPos;
+    d.value.textContent = m.unavailable ? '--' : off ? 'Off' : coverWord ? m.status
       : m.range ? `${fmtNum(value)}–${fmtNum(value + m.span)}` : fmtNum(value);
-    d.unit.textContent = off || m.unavailable ? '' : m.unit;
+    d.unit.textContent = off || m.unavailable || coverWord ? '' : m.unit;
+    d.readout.classList.toggle('is-word', coverWord);
     d.readout.classList.toggle('is-off', !m.on);
     d.readout.classList.toggle('is-range', !!m.range);
     d.caption.textContent = m.caption;
@@ -803,8 +918,13 @@
     d.adjust.setAttribute('aria-valuemin', m.min);
     d.adjust.setAttribute('aria-valuemax', m.max);
     d.adjust.setAttribute('aria-valuenow', off ? 0 : value);
-    d.powerLabel.textContent = m.on ? 'Turn off' : 'Turn on';
-    d.power.classList.toggle('is-on', m.on);
+    if (m.kind === 'cover') {
+      d.powerLabel.textContent = m.status === 'Closed' || m.status === 'Closing' ? 'Open' : 'Close';
+    } else {
+      d.powerLabel.textContent = m.on ? 'Turn off' : 'Turn on';
+    }
+    d.power.classList.toggle('is-on', m.on && m.kind !== 'cover');
+    d.stop.hidden = !(m.kind === 'cover' && m.canStop && !m.unavailable);
 
     const climate = m.kind === 'climate' && !m.unavailable;
     d.mode.hidden = !(climate && m.modes.length > 1);
@@ -819,16 +939,23 @@
     const m = det.model;
     if (m.unavailable) { toast('Device offline', true); return; }
 
+    if (m.kind === 'cover' && !m.hasPos) { // no position support: + opens, - closes
+      moveCover(dir > 0 ? 'open_cover' : 'close_cover');
+      return;
+    }
+
     let v;
     if (m.kind === 'light') {
       if (!m.on && dir < 0) { bump(dom.detail.adjust); return; }
       const base = m.on ? det.value : 0;
       v = clamp(Math.round(base / m.step) * m.step + dir * m.step, m.min, m.max);
+    } else if (m.kind === 'cover') {
+      v = clamp(Math.round(det.value / m.step) * m.step + dir * m.step, 0, 100);
     } else {
       v = clamp(Math.round((det.value + dir * m.step) / m.step) * m.step, m.min, m.max - m.span);
       v = Math.round(v * 10) / 10;
     }
-    if (v === det.value && m.on) { bump(dom.detail.adjust); return; }
+    if (v === det.value && (m.on || m.kind === 'cover')) { bump(dom.detail.adjust); return; }
 
     det.value = v;
     det.lockUntil = performance.now() + 2500;
@@ -837,6 +964,7 @@
     const s = state.entities.get(det.id);
     if (s) {
       if (m.kind === 'light') { s.state = 'on'; s.attributes.brightness = Math.round(v * 2.55); }
+      else if (m.kind === 'cover') s.attributes.current_position = v;
       else if (m.range) { s.attributes.target_temp_low = v; s.attributes.target_temp_high = Math.round((v + m.span) * 10) / 10; }
       else s.attributes.temperature = v;
     }
@@ -854,6 +982,7 @@
     const { id, value } = det;
     const m = det.model;
     safely(() => {
+      if (m.kind === 'cover') return callService('cover', 'set_cover_position', { entity_id: id, position: value });
       if (m.kind === 'light') return callService('light', 'turn_on', { entity_id: id, brightness_pct: value });
       if (m.range) {
         return callService('climate', 'set_temperature', {
@@ -875,6 +1004,15 @@
     const { id, model: m } = det;
     const s = state.entities.get(id);
     det.lockUntil = 0;
+
+    if (m.kind === 'cover') {
+      const opening = m.status === 'Closed' || m.status === 'Closing';
+      if (s) s.state = opening ? 'opening' : 'closing'; // optimistic
+      refreshVisible();
+      await safely(() => callService('cover', opening ? 'open_cover' : 'close_cover', { entity_id: id }));
+      schedulePoll(800);
+      return;
+    }
 
     if (m.kind === 'light') {
       if (s) s.state = m.on ? 'off' : 'on';
@@ -1235,6 +1373,7 @@
       adjustBy(x >= 0.75 ? 1 : -1);
     });
     dom.detail.power._select = detailPower;
+    dom.detail.stop._select = detailStop;
     dom.detail.mode._select = detailMode;
     dom.detail.fan._select = detailFan;
   }
@@ -1264,12 +1403,18 @@
   const demo = (() => {
     const DEMO_CODE = '1234';
     const AREAS = [
-      { id: 'living_room', name: 'Living Room', entities: ['light.living_room_ceiling', 'light.living_room_lamp', 'switch.living_room_fairy_lights', 'climate.living_room_heating'] },
-      { id: 'kitchen', name: 'Kitchen', entities: ['light.kitchen_spots', 'light.kitchen_under_cabinet', 'switch.kitchen_coffee_machine'] },
-      { id: 'bedroom', name: 'Bedroom', entities: ['light.bedroom_main', 'light.bedroom_bedside_left', 'light.bedroom_bedside_right', 'climate.bedroom_thermostat'] },
-      { id: 'office', name: 'Office', entities: ['light.office_desk', 'switch.office_monitor'] },
-      { id: 'hallway', name: 'Hallway', entities: ['light.hallway', 'light.hallway_porch', 'alarm_control_panel.alarmo'] },
-      { id: 'garage', name: 'Garage', entities: ['cover.garage_door', 'light.garage_ceiling', 'switch.garage_freezer'] },
+      { id: 'bathroom', name: 'Bathroom', entities: ['light.bathroom_light', 'light.bathroom_anthom_rf_ir', 'switch.bathroom_motion_sensor_led_indication', 'binary_sensor.bathroom_motion_sensor_occupancy'] },
+      { id: 'bedroom', name: 'Bedroom', entities: ['light.bedroom_light', 'light.bedroom_human_presence', 'switch.bedroom_echo_show_power', 'button.xenoassist_bedroom_mute', 'button.xenoassist_bedroom_refresh', 'switch.bedroom_fan'] },
+      { id: 'bedroom1', name: 'Bedroom1', entities: ['light.bedroom1_light'] },
+      { id: 'computer_room', name: 'Computer Room', entities: ['light.computer_room_light', 'switch.computer_room_light_override', 'light.computer_room_anthom_rf_ir'] },
+      { id: 'front_yard', name: 'Front Yard', entities: ['switch.front_yard_flood_lamp', 'light.front_yard_porch'] },
+      { id: 'garage', name: 'Garage', entities: ['cover.garage_door', 'light.garage_door_light', 'switch.garage_freezer'] },
+      { id: 'hallway', name: 'Hallway', entities: ['climate.hallway_thermostat', 'light.hallway_light', 'alarm_control_panel.alarmo', 'light.hallway_porch'] },
+      { id: 'kitchen', name: 'Kitchen', entities: ['light.kitchen_light', 'light.kitchen_spots', 'switch.kitchen_coffee_machine'] },
+      { id: 'laundry', name: 'Laundry Room', entities: ['light.laundry_room_light'] },
+      { id: 'living_room', name: 'Living Room', entities: ['light.living_room_front_right', 'light.living_room_back_right', 'light.living_room_front_left', 'light.living_room_back_left', 'switch.living_room_echo_show_power', 'button.xenoassist_living_room_mute', 'button.xenoassist_living_room_refresh'] },
+      { id: 'wall_switch', name: 'Wall Switch - Living room', entities: ['light.wall_switch_living_room_main', 'switch.wall_switch_living_room_fan'] },
+      { id: 'zone4', name: 'Back Yard - Zone 4', entities: ['switch.back_yard_zone_4'] },
     ];
     const title = (id) => id.split('.')[1].split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
     const db = new Map();
@@ -1280,7 +1425,7 @@
       const attributes = { friendly_name: title(id) };
       let st;
       if (d === 'climate') {
-        const multi = id === 'climate.bedroom_thermostat';
+        const multi = id === 'climate.hallway_thermostat';
         st = multi ? 'heat_cool' : 'heat';
         Object.assign(attributes, {
           current_temperature: 67, min_temp: 45, max_temp: 85, target_temp_step: 1,
@@ -1297,13 +1442,18 @@
         }
       } else if (d === 'cover') {
         st = 'closed';
-        Object.assign(attributes, { device_class: 'garage', supported_features: 3 });
+        Object.assign(attributes, { device_class: 'garage', supported_features: 15, current_position: 0 });
       } else if (d === 'alarm_control_panel') {
         st = 'disarmed';
         Object.assign(attributes, {
           friendly_name: 'Alarmo', code_format: 'number', code_arm_required: false,
           supported_features: 7, changed_by: 'Scooter', open_sensors: null,
         });
+      } else if (d === 'button') {
+        st = 'unknown';
+      } else if (d === 'binary_sensor') {
+        st = 'off';
+        attributes.device_class = 'occupancy';
       } else {
         const on = TOGGLEABLE.includes(d) && i % 3 === 0;
         st = on ? 'on' : 'off';
@@ -1334,9 +1484,16 @@
           if (svc === 'volume_mute') a.is_volume_muted = data.is_volume_muted;
         } else if (domain === 'remote') {
           toast(`TV ← ${data.command}`);
+        } else if (domain === 'button' || domain === 'input_button') {
+          toast(`Pressed ${title(id)}`);
         } else if (domain === 'cover') {
-          if (svc === 'open_cover') { s.state = 'opening'; setTimeout(() => { s.state = 'open'; }, 2500); }
-          if (svc === 'close_cover') { s.state = 'closing'; setTimeout(() => { s.state = 'closed'; }, 2500); }
+          const go = (target) => {
+            s.state = target > (a.current_position ?? 0) ? 'opening' : 'closing';
+            setTimeout(() => { a.current_position = target; s.state = target === 0 ? 'closed' : 'open'; }, 2500);
+          };
+          if (svc === 'open_cover') go(100);
+          if (svc === 'close_cover') go(0);
+          if (svc === 'set_cover_position') go(data.position);
         } else if (domain === 'alarm_control_panel') {
           if (svc === 'alarm_disarm') {
             if (a.code_format && data.code !== DEMO_CODE) error = new Error('Invalid alarm code provided');
