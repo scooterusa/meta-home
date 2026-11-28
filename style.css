@@ -65,6 +65,7 @@ html, body {
   width: 600px;
   height: 600px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--hud-h) 1fr var(--hint-h);
   overflow: hidden;
 }
@@ -123,6 +124,10 @@ html, body {
   text-overflow: ellipsis;
 }
 .hud-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-display);
   font-size: 15px;
   font-weight: 600;
@@ -176,6 +181,7 @@ html, body {
 }
 .view::-webkit-scrollbar { display: none; }
 .view[hidden] { display: none; }
+[hidden] { display: none !important; } /* .key / .tile set display, which would otherwise beat [hidden] */
 
 /* 3-column square grid: 9 large tiles visible per screen */
 .grid {
@@ -271,6 +277,11 @@ html, body {
 }
 .tile.is-on .tile-more { color: var(--on); }
 
+.tile.is-alert { background: rgba(255, 92, 122, .12); border-color: rgba(255, 92, 122, .7); }
+.tile.is-alert .tile-icon, .tile.is-alert .tile-meta { color: var(--warn); }
+.tile.is-alert::before, .tile.is-alert::after { border-color: var(--warn); }
+.tile.is-alert:focus { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn), 0 0 24px rgba(255, 92, 122, .4); }
+
 .tile-feature { border-color: rgba(63, 224, 255, .55); }
 .tile-feature .tile-name { color: var(--accent); }
 
@@ -283,6 +294,7 @@ html, body {
 }
 .focusable:focus::before, .focusable:focus::after { opacity: 1; width: 22px; height: 22px; }
 .tile.is-on:focus { border-color: var(--on); box-shadow: 0 0 0 2px var(--on), 0 0 24px rgba(255, 194, 74, .35); }
+.tile.is-alert.is-on:focus, .tile.is-alert:focus { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn), 0 0 24px rgba(255, 92, 122, .4); }
 
 .focusable.is-pressed {
   transform: scale(.95) !important;
@@ -384,6 +396,7 @@ html, body {
   text-shadow: 0 0 24px color-mix(in srgb, var(--kind) 40%, transparent);
   font-variant-numeric: tabular-nums;
 }
+.detail-readout.is-range { font-size: 84px; }
 .detail-readout.is-off { color: var(--dim); text-shadow: none; }
 .detail-unit { font-size: 44px; margin-left: 4px; opacity: .8; }
 
@@ -425,14 +438,108 @@ html, body {
   transition: width .15s ease;
 }
 
-.detail-power {
-  width: 240px;
-  height: 84px;
-  flex: 0 0 auto;
-  flex-direction: row;
+.detail-actions {
+  display: flex;
+  justify-content: center;
   gap: 12px;
+  width: 100%;
 }
-.detail-power .ico { font-size: 30px; }
+.detail-actions .key {
+  flex: 1 1 0;
+  max-width: 240px;
+  height: 84px;
+  flex-direction: row;
+  gap: 10px;
+  padding: 0 10px;
+}
+.detail-actions .key .ico { font-size: 30px; }
+.detail-actions .key-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Alarm panel ------------------------------------------------------- */
+.alarm {
+  --tone: var(--dim);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+.alarm[data-tone="ok"]    { --tone: var(--ok); }
+.alarm[data-tone="armed"] { --tone: var(--on); }
+.alarm[data-tone="busy"]  { --tone: var(--accent); }
+.alarm[data-tone="alert"] { --tone: var(--warn); }
+
+.alarm-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--font-display);
+  font-size: 52px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--tone);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--tone) 45%, transparent);
+  white-space: nowrap;
+}
+.alarm-status .ico { font-size: 68px; }
+.alarm[data-tone="alert"] .alarm-status { animation: blink 1s steps(2) infinite; }
+
+.alarm-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 12px;
+  width: 100%;
+}
+.alarm-actions .key { height: 150px; gap: 10px; }
+.alarm-actions .key .ico { font-size: 46px; }
+.alarm-actions .key-label { font-size: 16px; }
+
+.key-safe { color: var(--ok); border-color: rgba(89, 242, 165, .55); }
+.key-safe::before, .key-safe::after { border-color: var(--ok); }
+.key-safe .key-label { color: var(--ok); }
+
+/* --- Alarm code keypad -------------------------------------------------- */
+.codepad {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.code-display {
+  flex: 0 0 auto;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 38px;
+  letter-spacing: .3em;
+  color: var(--accent);
+  text-shadow: 0 0 18px rgba(63, 224, 255, .4);
+}
+.code-display.is-empty { color: var(--dim); text-shadow: none; }
+.keypad {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 10px;
+}
+.key-digit {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+}
 
 /* --- Footer hints ------------------------------------------------------ */
 .hints {

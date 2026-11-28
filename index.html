@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=600, height=600, initial-scale=1, user-scalable=no">
-  <meta name="description" content="Home Assistant controls and Samsung TV remote for Meta Ray-Ban Display">
+  <meta name="description" content="Home Assistant lights, switches, garage, climate and alarm controls for Meta Ray-Ban Display">
   <meta name="mrbd-web-app-capable" content="yes">
   <title>Home Deck</title>
   <!-- MRBD app icon must be a PNG (>= 52x52) or a Unicode symbol; SVG isn't supported -->
@@ -37,6 +37,13 @@
     <symbol id="i-scene" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
     <symbol id="i-run" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
     <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/></symbol>
+    <symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8"/><path d="M7 16h10M7 18.5h10"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+    <symbol id="i-blinds" viewBox="0 0 24 24"><path d="M4 4h16"/><path d="M6 4v14M18 4v14"/><path d="M6 8h12M6 12h12M6 16h12"/></symbol>
+    <symbol id="i-mode" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l5 5 9-10"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7z"/><path d="M13 9l4 6M17 9l-4 6"/></symbol>
   </svg>
 
   <div class="frame" id="app">
@@ -75,9 +82,66 @@
             <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
             <svg class="ico rot-90" aria-hidden="true"><use href="#i-chev"/></svg>
           </div>
-          <button type="button" class="key focusable detail-power" id="detailPower">
-            <svg class="ico" aria-hidden="true"><use href="#i-power"/></svg><span class="key-label" id="detailPowerLabel">Turn off</span>
-          </button>
+          <div class="detail-actions">
+            <button type="button" class="key focusable detail-power" id="detailPower">
+              <svg class="ico" aria-hidden="true"><use href="#i-power"/></svg><span class="key-label" id="detailPowerLabel">Turn off</span>
+            </button>
+            <button type="button" class="key focusable" id="detailMode" hidden>
+              <svg class="ico" aria-hidden="true"><use href="#i-mode"/></svg><span class="key-label" id="detailModeLabel">Mode</span>
+            </button>
+            <button type="button" class="key focusable" id="detailFan" hidden>
+              <svg class="ico" aria-hidden="true"><use href="#i-fan"/></svg><span class="key-label" id="detailFanLabel">Fan</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-alarm" data-title="Alarm" aria-label="Alarm panel" hidden>
+        <div class="alarm" id="alarm" data-tone="na">
+          <div class="alarm-status">
+            <svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>
+            <span id="alarmState">--</span>
+          </div>
+          <p class="detail-caption" id="alarmCaption"></p>
+          <div class="alarm-actions">
+            <button type="button" class="key focusable" data-alarm="arm_home" data-autofocus>
+              <svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span class="key-label">Arm Home</span>
+            </button>
+            <button type="button" class="key focusable" data-alarm="arm_away">
+              <svg class="ico" aria-hidden="true"><use href="#i-door"/></svg><span class="key-label">Arm Away</span>
+            </button>
+            <button type="button" class="key focusable" data-alarm="arm_night">
+              <svg class="ico" aria-hidden="true"><use href="#i-moon"/></svg><span class="key-label">Arm Night</span>
+            </button>
+            <button type="button" class="key focusable key-safe" data-alarm="disarm" data-autofocus>
+              <svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg><span class="key-label">Disarm</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-code" data-title="Enter Code" aria-label="Alarm code" hidden>
+        <div class="codepad">
+          <div class="code-display is-empty" id="codeDisplay" aria-live="polite">– – – –</div>
+          <p class="detail-caption" id="codeCaption"></p>
+          <div class="keypad">
+            <button type="button" class="key key-digit focusable" data-code="1">1</button>
+            <button type="button" class="key key-digit focusable" data-code="2">2</button>
+            <button type="button" class="key key-digit focusable" data-code="3">3</button>
+            <button type="button" class="key key-digit focusable" data-code="4">4</button>
+            <button type="button" class="key key-digit focusable" data-code="5" data-autofocus>5</button>
+            <button type="button" class="key key-digit focusable" data-code="6">6</button>
+            <button type="button" class="key key-digit focusable" data-code="7">7</button>
+            <button type="button" class="key key-digit focusable" data-code="8">8</button>
+            <button type="button" class="key key-digit focusable" data-code="9">9</button>
+            <button type="button" class="key focusable" data-code="clear" aria-label="Delete">
+              <svg class="ico" aria-hidden="true"><use href="#i-backspace"/></svg>
+            </button>
+            <button type="button" class="key key-digit focusable" data-code="0">0</button>
+            <button type="button" class="key key-safe focusable" data-code="ok" aria-label="Confirm">
+              <svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>
+            </button>
+          </div>
         </div>
       </section>
 

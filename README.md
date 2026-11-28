@@ -1,11 +1,13 @@
-[README.md](https://github.com/user-attachments/files/33912749/README.md)
 # Home Deck
 
 A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×600, dark, high-contrast HUD that you drive with the Neural Band (swipe to move, pinch to select).
 
 - **Rooms** load automatically from your Home Assistant areas
-- **Lights, switches, fans, scenes and scripts** with a single pinch
-- **Brightness and thermostat** control: swipe left/right to adjust
+- **Lights and switches** with a single pinch, plus brightness on dimmable lights (swipe left/right)
+- **Garage doors** (HA `cover` entities): open / close / see state, with a "pinch again to confirm" step so you can't trigger one by accident
+- **Heating / air conditioning** (HA `climate` entities): target temperature (single setpoint or low–high range), on/off, HVAC mode (heat / cool / auto…) and fan mode
+- **Alarmo / alarm panel** (`alarm_control_panel`): live status, arm Home / Away / Night and disarm, with an on-screen keypad when the panel needs a code
+- **Quick-access tiles** on Home for Alarm, Garage Doors, Climate, All Lights and All Switches, in addition to your Home Assistant areas
 - **Samsung TV remote**: power, volume, mute, D-pad, home, back, source and playback, with hold-to-repeat
 - **Your token stays secret.** A small server function talks to Home Assistant, so your token never reaches the browser
 
@@ -71,7 +73,7 @@ In the Meta AI app, add a web app using the same link, **including** `?key=…`.
 | Hold | Repeat (volume, D-pad, seek) |
 | Back | Return to the previous screen |
 
-- Tiles with a **›** open an adjust screen (dimmable lights, thermostats). Swipe left or right to change the value, then pinch to confirm.
+- Tiles with a **›** open an adjust screen (dimmable lights, thermostats, alarm). Swipe left or right to change the value, then pinch to confirm.
 - **Amber** means on; **cyan** marks your current focus.
 
 **Demo mode:** add `?demo` to the address (or open `index.html` straight from your computer) to try the app with sample data and no Home Assistant.
@@ -83,7 +85,12 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 | Setting | Default | What it does |
 |---|---|---|
 | `tvMediaPlayer` / `tvRemote` | `null` (auto-detect) | Set these to your TV's entity IDs if it isn't found automatically, e.g. `'media_player.samsung_tv'` |
-| `domains` | lights, switches, fans, climate, scenes, scripts | Which kinds of device to show |
+| `domains` | light, switch, cover, climate, alarm_control_panel | Which kinds of device to show. `fan`, `scene` and `script` also work if you add them |
+| `showGroups` | `true` | Show the Alarm / Garage Doors / Climate / All Lights / All Switches tiles on Home |
+| `coverClasses` | `null` (all covers) | Limit covers by HA device class, e.g. `['garage']` |
+| `confirmCovers` / `confirmClasses` / `confirmMs` | `true` / garage, gate, door / `3000` | Require a second pinch before a garage-type cover moves |
+| `tempUnit` | `'F'` | `'F'` or `'C'`. Only used for fallback limits when a thermostat doesn't report its own min / max / step |
+| `maxCodeLength` | `8` | Longest code the alarm keypad accepts |
 | `dimmableOpensDetail` | `true` | `false` makes a pinch on a dimmable light just toggle it |
 | `brightnessStep` | `5` | Brightness change (%) per swipe |
 | `pollMs` | `5000` | How often device states refresh (ms) |
@@ -101,7 +108,8 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 
 - `HA_TOKEN` is used only by `api/ha.js` on Vercel's servers. **Never put your token in `index.html`, `app.js` or any file the browser loads.** A Vercel website is public even when your Vercel settings are private.
 - Every request must carry `APP_KEY`. Without it, the server function rejects the request.
-- The function only allows reading states and calling services for lights, switches, fans, climate, scenes, scripts, media players and remotes. Locks, alarms and other domains can't be reached through it.
+- The function only allows reading states and a fixed list of services: on/off for lights, switches and fans; open / close / stop for covers; climate temperature, mode and on/off; alarm arm and disarm (**not** `alarm_trigger`); scenes, scripts, media players and the TV remote. Every call must name explicit entity IDs from the matching domain (no `area_id`, `device_id` or `all`), so locks and other domains can't be reached. See `ALLOWED_SERVICES` in `api/ha.js`.
+- **The alarm can now be disarmed from this app.** If your alarm panel has a code, the app asks for it on the keypad every time and never stores it. If Alarmo is set to not require a code, anyone holding `APP_KEY` can disarm it, so keep the key private and consider requiring a code in Alarmo.
 - If you think your key or token has leaked, revoke the token in Home Assistant, create a new one and change `APP_KEY` in Vercel, then redeploy.
 
 ## Troubleshooting
@@ -114,6 +122,9 @@ Settings are in the `CONFIG` block at the top of `app.js`:
 | "Can't reach Home Assistant" | Wrong `NABU_CASA_URL`, or Home Assistant / remote access is offline |
 | "Server setup incomplete" | One of the three environment variables is missing. Add it and redeploy |
 | Rooms appear as "Lights", "Switches"… | Devices aren't assigned to areas, or the token can't read areas |
+| Alarm tile missing | No `alarm_control_panel.*` entity is visible to your token. Alarmo creates one per area plus a master |
+| "Invalid alarm code provided" | Wrong code. Alarmo codes are numeric; text codes can't be typed on the keypad |
+| Garage door doesn't appear | Check `coverClasses` in `app.js`, or that the door is exposed as a `cover.*` entity in Home Assistant |
 | D-pad does nothing | No Samsung `remote.*` entity. See [TV remote](#samsung-tv-remote) |
 | App icon doesn't show | Check `https://YOUR-PROJECT.vercel.app/icon-96.png` loads, then remove and re-add the web app on the glasses |
 
