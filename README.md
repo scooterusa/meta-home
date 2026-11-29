@@ -1,3 +1,33 @@
+This is a modified fork of the original project shown below. 
+
+This build has the following:
+- This allows the use of a Cloudflare tunnel
+- Room modifications to only show specific desired rooms and hide other rooms/areas
+- Entity modification to only show lights, switches, VACA controls (smart outlet for power cycle and refresh), some sensor info (motion sensor detection, ibeacon room detection), hvac controls, garage door control (and operation status) and alarmo control. 
+- Entity name changes for the Garage Door controls so that it does not show the esp32 device name
+
+
+
+Note - This github repository is specific for my needs/setup. If you want to use it for yours, you will need to update the necessary entries in the following the files below
+- api/ha.js
+- app.js
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 # Home Deck
 
 A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×600, dark, high-contrast HUD that you drive with the Neural Band (swipe to move, pinch to select).
