@@ -84,6 +84,7 @@
                       (lower-case, underscores as spaces, e.g. "light.bedroom light bedroom light"),
                       or an array of regexes that must ALL match.
        hideMatch      regexes that remove an entity even if it matched show
+       add: [ids]     entities from other areas to include in this room
        allLights      adds an "All Lights" tile that switches every light in the room together
      Rooms with no rule (e.g. "Wall Switch - Living room") show lights, switches, covers,
      climate and alarm entities as normal.
@@ -99,7 +100,7 @@
     { area: /^back ?yard\b.*zone ?4$/, hide: true },
 
     { area: /^bathroom$/,
-      show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery|identi/] },
+      show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery|identi|temperature/] },
     { area: /^bedroom$/,
       show: [LIGHT, /echo show.*power/, /^switch\..*echo show/, /xeno ?assist.*mute/, /xeno ?assist.*refresh/] },
     { area: /^computer ?room$/, hide: true }, // replaced by the custom Computer Room below
@@ -109,7 +110,8 @@
       // The door itself lives under "Garage Doors" on Home, so it is hidden here.
       show: [/^cover\./, /light/], hideMatch: [/^cover\./, /dry contact/] },
     { area: /^hallway$/,
-      show: [/^climate\./, LIGHT] },
+      show: [/^climate\./, LIGHT, /^sensor\.bathroom motion sensor temperature/],
+      add: ['sensor.bathroom_motion_sensor_temperature'] }, // lives in another area, so add it explicitly
     { area: /^kitchen$/,
       show: [LIGHT] },
     { area: /^living ?room$/, allLights: true,
@@ -154,6 +156,7 @@
     { all: [/^cover\./, /ratgdo/], name: 'Garage Door' },
     { all: [/^light\./, /ratgdo/], none: [/dry contact/], name: 'Garage Light' },
     { all: [/^sensor\.garage temperature sensor temperature/], name: 'Outside Temp Sensor' },
+    { all: [/^sensor\.bathroom motion sensor temperature/], name: 'Bathroom Temp Sensor' },
     { all: [/^sensor\.living room temperature( |$)/], name: 'Livingroom Temp Sensor' },
   ];
 
@@ -417,6 +420,7 @@
         ents = ents
           .filter((id) => rank(id) >= 0 && !(rule.hideMatch || []).some((re) => re.test(entText(id))))
           .sort((x, y) => rank(x) - rank(y) || displayName(x).localeCompare(displayName(y)));
+        for (const id of rule.add || []) if (state.entities.has(id) && !ents.includes(id)) ents.push(id);
       } else {
         ents = ents.filter(isShown);
       }
@@ -1739,7 +1743,7 @@
   const demo = (() => {
     const DEMO_CODE = '1234';
     const AREAS = [
-      { id: 'bathroom', name: 'Bathroom', entities: ['light.bathroom_light', 'light.bathroom_anthom_rf_ir', 'switch.bathroom_motion_sensor_led_indication', 'binary_sensor.bathroom_motion_sensor_occupancy', 'button.bathroom_motion_sensor_identity'] },
+      { id: 'bathroom', name: 'Bathroom', entities: ['light.bathroom_light', 'light.bathroom_anthom_rf_ir', 'switch.bathroom_motion_sensor_led_indication', 'binary_sensor.bathroom_motion_sensor_occupancy', 'button.bathroom_motion_sensor_identity', 'sensor.bathroom_motion_sensor_temperature'] },
       { id: 'bedroom', name: 'Bedroom', entities: ['light.bedroom_light', 'light.bedroom_human_presence', 'switch.bedroom_echo_show_power', 'button.xenoassist_bedroom_mute', 'button.xenoassist_bedroom_refresh', 'switch.bedroom_fan'] },
       { id: 'bedroom1', name: 'Bedroom1', entities: ['light.bedroom1_light'] },
       { id: 'computer_room', name: 'Computer Room', entities: ['light.computer_room_light', 'switch.computer_room_light_override', 'light.computer_room_anthom_rf_ir'] },
@@ -1826,6 +1830,7 @@
     put('input_boolean.computer_room_light_automation_override', 'on', { friendly_name: 'Computer Room Light Automation Override' });
     put('light.0x001788010cc19bf1', 'on', { friendly_name: '0x001788010cc19bf1', brightness: 191, supported_color_modes: ['color_temp', 'xy'] });
     put('sensor.garage_temperature_sensor_temperature', '21.3', { friendly_name: 'Garage Temperature Sensor Temperature', unit_of_measurement: '°C', device_class: 'temperature' });
+    put('sensor.bathroom_motion_sensor_temperature', '22.5', { friendly_name: 'Bathroom Motion Sensor Temperature', unit_of_measurement: '°C', device_class: 'temperature' });
     put('sensor.living_room_temperature', '71.96', { friendly_name: 'Living Room Temperature', unit_of_measurement: '°F', device_class: 'temperature' });
     db.set('media_player.samsung_tv', {
       entity_id: 'media_player.samsung_tv', state: 'on',
