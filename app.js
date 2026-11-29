@@ -110,7 +110,10 @@
       // The door itself lives under "Garage Doors" on Home, so it is hidden here.
       show: [/^cover\./, /light/], hideMatch: [/^cover\./, /dry contact/] },
     { area: /^hallway$/,
+/* Original entry
       show: [/^climate\./, LIGHT] },
+*/
+      show: [LIGHT] },
     { area: /^kitchen$/,
       show: [LIGHT] },
     { area: /^living ?room$/, allLights: true,
