@@ -81,6 +81,10 @@
 
       <section class="view" id="view-detail" data-title="Adjust" aria-label="Adjust device" hidden>
         <div class="detail" id="detail">
+          <div class="detail-name" id="detailName"></div>
+          <div class="detail-statusline" id="detailStatusline">
+            <span id="detailStatusWord">Off</span><span id="detailStatusPct"></span>
+          </div>
           <div class="detail-readout" id="detailReadout">
             <span id="detailValue">--</span><span class="detail-unit" id="detailUnit"></span>
           </div>
@@ -89,6 +93,14 @@
             <svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg>
             <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
             <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
+          </div>
+          <div class="detail-onoff">
+            <button type="button" class="key focusable" id="detailFloodOff">
+              <svg class="ico" aria-hidden="true"><use href="#i-power"/></svg><span class="key-label">Turn Off</span>
+            </button>
+            <button type="button" class="key focusable key-safe" id="detailFloodOn">
+              <svg class="ico" aria-hidden="true"><use href="#i-power"/></svg><span class="key-label">Turn On</span>
+            </button>
           </div>
           <div class="detail-actions">
             <button type="button" class="key focusable detail-power" id="detailPower">
@@ -161,6 +173,18 @@
           <svg class="ico where-icon" id="whereIcon" aria-hidden="true"><use href="#i-pin"/></svg>
           <div class="where-device" id="whereDevice"></div>
           <div class="where-room" id="whereRoom">--</div>
+        </div>
+      </section>
+
+      <section class="view" id="view-toggle" data-title="Toggle" aria-label="Toggle device" hidden>
+        <div class="togglepane">
+          <div class="pane-title" id="toggleTitle"></div>
+          <div class="toggle-status" id="toggleStatus">Off</div>
+          <button type="button" class="key focusable switch" id="toggleSwitch" role="switch" aria-checked="false" data-autofocus>
+            <span class="switch-label switch-off">Off</span>
+            <span class="switch-track"><span class="switch-knob"></span></span>
+            <span class="switch-label switch-on">On</span>
+          </button>
         </div>
       </section>
 

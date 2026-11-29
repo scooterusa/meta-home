@@ -573,6 +573,91 @@ html, body {
 }
 .where-room.is-away { color: var(--dim); text-shadow: none; }
 
+/* --- Flood-light layout on the adjust screen --------------------------- */
+.detail-statusline, .detail-onoff, .detail-name { display: none; }
+.detail[data-kind="flood"] .detail-name { display: block; }
+.pane-title, .detail-name {
+  font-size: 24px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-align: center;
+}
+.detail[data-kind="flood"] .detail-readout,
+.detail[data-kind="flood"] .detail-caption,
+.detail[data-kind="flood"] .detail-actions { display: none; }
+.detail[data-kind="flood"] .detail-statusline {
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 76px;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.detail-statusline .is-on { color: var(--kind); text-shadow: 0 0 24px color-mix(in srgb, var(--kind) 45%, transparent); }
+#detailStatusPct { font-size: 56px; color: var(--kind); }
+.detail[data-kind="flood"] .detail-onoff { display: flex; gap: 12px; width: 100%; }
+.detail-onoff .key { flex: 1 1 0; height: 92px; flex-direction: row; gap: 12px; }
+.detail-onoff .key .ico { font-size: 30px; }
+.detail-onoff .key-label { font-size: 18px; }
+
+/* --- Toggle window ------------------------------------------------------ */
+.togglepane {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+}
+.toggle-status {
+  font-family: var(--font-display);
+  font-size: 84px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.toggle-status.is-on { color: var(--on); text-shadow: 0 0 26px rgba(255, 194, 74, .45); }
+.key.switch {
+  flex-direction: row;
+  gap: 22px;
+  width: 100%;
+  height: 120px;
+}
+.switch-label {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.switch:not(.is-on) .switch-off, .switch.is-on .switch-on { color: var(--text, #fff); }
+.switch.is-on .switch-on { color: var(--on); }
+.switch-track {
+  position: relative;
+  width: 168px;
+  height: 72px;
+  border-radius: 36px;
+  border: 2px solid var(--dim);
+  background: rgba(255, 255, 255, .06);
+  transition: background .15s, border-color .15s;
+}
+.switch-knob {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: transform .15s, background .15s;
+}
+.switch.is-on .switch-track { background: rgba(255, 194, 74, .22); border-color: var(--on); }
+.switch.is-on .switch-knob { transform: translateX(96px); background: var(--on); }
+
 /* --- Footer hints ------------------------------------------------------ */
 .hints {
   display: flex;

@@ -102,8 +102,7 @@
       show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery|identi/] },
     { area: /^bedroom$/,
       show: [LIGHT, /echo show.*power/, /^switch\..*echo show/, /xeno ?assist.*mute/, /xeno ?assist.*refresh/] },
-    { area: /^computer ?room$/,
-      show: [LIGHT, /override/] },
+    { area: /^computer ?room$/, hide: true }, // replaced by the custom Computer Room below
     { area: /^front ?yard$/,
       show: [/flood/] },
     { area: /^garage$/,
@@ -123,10 +122,39 @@
       ] },
   ];
 
+  /* Custom rooms: tiles built from entity IDs you choose.
+       exclusive: true  these entities are hidden everywhere else (other rooms and the All groups)
+       feature: true    the tile sits with the quick-access tiles at the top of Home
+       item.window      pressing opens a toggle window with `title`
+       item.flood       pressing opens the flood-light screen (On/Off status + %, bar, Turn Off / Turn On) */
+  const CUSTOM_ROOMS = [
+    {
+      id: 'computer_room', name: 'Computer Room', exclusive: true,
+      items: [
+        { entity: 'switch.computer_room_light_switch_switch_2', name: 'Computer Light', icon: 'bulb' },
+        { entity: 'input_boolean.computer_room_light_automation_override', name: 'Light Override', icon: 'plug',
+          window: true, title: 'Computer Room Light Override' },
+      ],
+    },
+    {
+      id: 'floodlights', name: 'Floodlights', icon: 'bulb', feature: true,
+      items: [
+        { entity: 'light.0x001788010cc19bf1', name: 'Zone 1', icon: 'bulb', flood: true, title: 'Flood light Zone 1' },
+      ],
+    },
+  ];
+  const EXCLUSIVE_IDS = new Set(CUSTOM_ROOMS.filter((r) => r.exclusive).flatMap((r) => r.items.map((i) => i.entity)));
+  const FLOOD_IDS = new Set(CUSTOM_ROOMS.flatMap((r) => r.items.filter((i) => i.flood).map((i) => i.entity)));
+
+  // Extra read-only entries shown under the Climate tile (name comes from NAME_OVERRIDES).
+  const CLIMATE_EXTRAS = ['sensor.garage_temperature_sensor_temperature', 'sensor.living_room_temperature'];
+
   // Friendly-name replacements. An entity matches when every `all` regex matches and no `none` regex does.
   const NAME_OVERRIDES = [
     { all: [/^cover\./, /ratgdo/], name: 'Garage Door' },
     { all: [/^light\./, /ratgdo/], none: [/dry contact/], name: 'Garage Light' },
+    { all: [/^sensor\.garage temperature sensor temperature/], name: 'Outside Temp Sensor' },
+    { all: [/^sensor\.living room temperature( |$)/], name: 'Livingroom Temp Sensor' },
   ];
 
   // On/off for these lights goes through a wall switch instead; brightness still goes to the light.
@@ -239,7 +267,7 @@
     toast: $('#toast'),
     views: {
       home: $('#view-home'), room: $('#view-room'), detail: $('#view-detail'),
-      alarm: $('#view-alarm'), code: $('#view-code'), where: $('#view-where'), tv: $('#view-tv'),
+      alarm: $('#view-alarm'), code: $('#view-code'), where: $('#view-where'), toggle: $('#view-toggle'), tv: $('#view-tv'),
     },
     detail: {
       root: $('#detail'),
@@ -251,6 +279,11 @@
       fill: $('#meterFill'),
       power: $('#detailPower'),
       powerLabel: $('#detailPowerLabel'),
+      name: $('#detailName'),
+      statusWord: $('#detailStatusWord'),
+      statusPct: $('#detailStatusPct'),
+      floodOff: $('#detailFloodOff'),
+      floodOn: $('#detailFloodOn'),
       stop: $('#detailStop'),
       mode: $('#detailMode'),
       modeLabel: $('#detailModeLabel'),
@@ -263,6 +296,7 @@
       caption: $('#alarmCaption'),
       buttons: [...document.querySelectorAll('[data-alarm]')],
     },
+    toggle: { title: $('#toggleTitle'), status: $('#toggleStatus'), sw: $('#toggleSwitch') },
     where: { icon: $('#whereIcon'), device: $('#whereDevice'), room: $('#whereRoom') },
     code: {
       display: $('#codeDisplay'),
@@ -283,7 +317,8 @@
     alarm: null,    // { id, from: 'home' | 'room' }
     codeFor: null,  // { action }
     code: '',
-    where: null,    // { dev, key } — device shown on the Device Location screen
+    where: null,    // { name, icon, key, text() } — what the read-only info window shows
+    toggle: null,   // { id, title } — entity shown in the toggle window
       };
 
   /* ---------------------------------------------------------------------
@@ -318,7 +353,7 @@
 
   const entText = (id) =>
     `${id} ${state.entities.get(id)?.attributes?.friendly_name || ''}`.toLowerCase().replace(/_/g, ' ');
-  const hiddenEverywhere = (id) => HIDE_EVERYWHERE.some((re) => re.test(entText(id)));
+  const hiddenEverywhere = (id) => EXCLUSIVE_IDS.has(id) || HIDE_EVERYWHERE.some((re) => re.test(entText(id)));
   const ruleHit = (item, text) => (Array.isArray(item) ? item.every((re) => re.test(text)) : item.test(text));
   const roomRule = (name) => {
     const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -389,6 +424,13 @@
       const lights = ents.filter((id) => domainOf(id) === 'light');
       out.push({ ...a, entities: ents, allLights: !!rule?.allLights && lights.length > 1 });
     }
+    for (const cr of CUSTOM_ROOMS) {
+      out.push({
+        id: `_c_${cr.id}`, name: cr.name, custom: true, feature: !!cr.feature, icon: cr.icon,
+        items: cr.items, entities: cr.items.map((i) => i.entity),
+      });
+    }
+    out.sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' }));
     return out;
   }
 
@@ -433,6 +475,7 @@
           .filter((id) => domainOf(id) === g.domain && (!g.curated || displayed.has(id)))
           .sort((a, b) => displayName(a).localeCompare(displayName(b))),
       }))
+      .map((g) => (g.kind === 'climate' ? { ...g, entities: [...g.entities, ...CLIMATE_EXTRAS] } : g))
       .filter((g) => g.entities.length);
   }
 
@@ -460,6 +503,22 @@
   const domainOf = (id) => id.split('.')[0];
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const fmtNum = (v) => (v == null || Number.isNaN(+v) ? '--' : String(Math.round(v * 10) / 10));
+  const fmt1 = (v) => (v == null || Number.isNaN(+v) ? '--' : (+v).toFixed(1));
+  const isTempSensor = (s) =>
+    s?.attributes?.device_class === 'temperature' || ['°C', '°F', 'K'].includes(s?.attributes?.unit_of_measurement);
+  // Temperature sensors always display in Fahrenheit with one decimal place.
+  function tempText(s) {
+    let v = parseFloat(s.state);
+    if (!Number.isFinite(v)) return String(s.state);
+    const u = s.attributes?.unit_of_measurement;
+    if (u === '°C') v = (v * 9) / 5 + 32;
+    else if (u === 'K') v = ((v - 273.15) * 9) / 5 + 32;
+    return `${v.toFixed(1)}°F`;
+  }
+  const isHallwayThermostat = (id) =>
+    domainOf(id) === 'climate' &&
+    (/hallway/.test(entText(id)) ||
+      state.areas.some((ar) => /^hallway$/i.test(String(ar.name).trim()) && ar.entities.includes(id)));
   const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1).replace(/_/g, ' ') : '');
   const isOffline = (s) => !s || s.state === 'unavailable' || s.state === 'unknown';
 
@@ -471,7 +530,7 @@
   }
 
   const hasDetail = (id) =>
-    domainOf(id) === 'climate' || domainOf(id) === 'alarm_control_panel' || domainOf(id) === 'cover' ||
+    FLOOD_IDS.has(id) || domainOf(id) === 'climate' || domainOf(id) === 'alarm_control_panel' || domainOf(id) === 'cover' ||
     (CONFIG.dimmableOpensDetail && isDimmable(id));
 
   const icon = (name, cls = '') =>
@@ -482,6 +541,7 @@
       const dc = state.entities.get(id)?.attributes?.device_class;
       return !dc || ['garage', 'gate', 'door'].includes(dc) ? 'garage' : 'blinds';
     }
+    if (domainOf(id) === 'sensor' && isTempSensor(state.entities.get(id))) return 'thermo';
     return DOMAIN_ICON[domainOf(id)] || 'bulb';
   }
 
@@ -503,11 +563,11 @@
     return ALARM_STATES[s.state] || { label: cap(s.state), short: cap(s.state), tone: 'busy' };
   }
 
-  function targetText(a) {
+  function targetText(a, f = fmtNum) {
     if (a.temperature == null && a.target_temp_low != null && a.target_temp_high != null) {
-      return `${fmtNum(a.target_temp_low)}–${fmtNum(a.target_temp_high)}`;
+      return `${f(a.target_temp_low)}–${f(a.target_temp_high)}`;
     }
-    return fmtNum(a.temperature);
+    return f(a.temperature);
   }
 
   function entityStatus(id) {
@@ -528,6 +588,7 @@
       return { text: s.state === 'on' ? words[0] : words[1], on: s.state === 'on' };
     }
     if (d === 'sensor') {
+      if (isTempSensor(s)) return { text: tempText(s), on: false };
       const unit = s.attributes?.unit_of_measurement;
       return { text: `${s.state}${unit ? ` ${unit}` : ''}`, on: false };
     }
@@ -536,11 +597,14 @@
 
     if (d === 'climate') {
       const a = s.attributes || {};
-      const cur = fmtNum(a.current_temperature);
-      if (s.state === 'off') return { text: `Off · ${cur}°`, on: false };
+      const one = !isHallwayThermostat(id); // the hallway thermostat keeps its original format
+      const f = one ? fmt1 : fmtNum;
+      const u = one ? '°F' : '°';
+      const cur = f(a.current_temperature);
+      if (s.state === 'off') return { text: `Off · ${cur}${u}`, on: false };
       const range = a.temperature == null && a.target_temp_low != null;
       return {
-        text: range ? `${targetText(a)}° · ${cur}°` : `${HVAC_LABEL[s.state] || cap(s.state)} ${cur}→${targetText(a)}°`,
+        text: range ? `${targetText(a, f)}${u} · ${cur}${u}` : `${HVAC_LABEL[s.state] || cap(s.state)} ${cur}→${targetText(a, f)}${u}`,
         on: true,
       };
     }
@@ -580,9 +644,10 @@
       return { text: open ? `${open} open` : 'All closed', on: open, alert: false };
     }
     if (area.kind === 'climate') {
-      if (ents.length === 1) return { text: sts[0].text, on: sts[0].on ? 1 : 0 };
-      const active = sts.filter((s) => s.on).length;
-      return { text: active ? `${active} of ${ents.length} on` : 'All off', on: active };
+      const cs = ents.filter((id) => domainOf(id) === 'climate').map(entityStatus);
+      if (cs.length === 1) return { text: cs[0].text, on: cs[0].on ? 1 : 0 };
+      const active = cs.filter((s) => s.on).length;
+      return { text: active ? `${active} of ${cs.length} on` : 'All off', on: active };
     }
 
     const items = ents.filter((id) => [...TOGGLEABLE, 'cover'].includes(domainOf(id)));
@@ -629,11 +694,15 @@
         extraClass: 'tile-feature', more: g.kind === 'alarm' && g.entities.length === 1,
         onSelect: () => openGroup(g),
       })),
+      ...state.areas.filter((a) => a.feature).map((area) => makeTile({
+        key: `area:${area.id}`, name: area.name, meta: areaSummary(area).text,
+        iconName: area.icon || 'door', extraClass: 'tile-feature', onSelect: () => openRoom(area),
+      })),
       ...(CONFIG.showTv ? [makeTile({
         key: 'tv', name: 'TV Remote', meta: tvSummary(), iconName: 'tv',
         extraClass: 'tile-feature', onSelect: () => openView('tv'),
       })] : []),
-      ...state.areas.map((area) => makeTile({
+      ...state.areas.filter((a) => !a.feature).map((area) => makeTile({
         key: `area:${area.id}`, name: area.name, meta: areaSummary(area).text,
         iconName: 'door', onSelect: () => openRoom(area),
       })),
@@ -649,6 +718,15 @@
   }
 
   function renderRoom(area) {
+    if (area.items) {
+      dom.roomGrid.replaceChildren(...area.items.map((it) => makeTile({
+        key: it.entity, name: it.name, meta: '', iconName: it.icon || iconFor(it.entity),
+        more: !!it.window || hasDetail(it.entity) || domainOf(it.entity) === 'sensor',
+        onSelect: () => selectItem(it),
+      })));
+      refreshVisible();
+      return;
+    }
     if (area.kind === 'devices') {
       dom.roomGrid.replaceChildren(...area.devices.map((dev, i) => makeTile({
         key: `dev:${i}`, name: dev.name, meta: 'Tap to locate', iconName: dev.icon,
@@ -662,7 +740,7 @@
       name: displayName(id, area.group ? '' : area.name),
       meta: '',
       iconName: iconFor(id),
-      more: hasDetail(id),
+      more: hasDetail(id) || domainOf(id) === 'sensor',
       onSelect: () => selectEntity(id, 'room'),
     }));
     if (area.allLights) {
@@ -711,6 +789,7 @@
     if (state.view === 'detail') renderDetail();
     if (state.view === 'alarm') renderAlarm();
     if (state.view === 'where') paintWhere();
+    if (state.view === 'toggle') paintToggle();
     updateHud();
   }
 
@@ -720,10 +799,10 @@
     } else if (state.view === 'room' && state.room) {
       dom.sub.textContent = areaSummary(state.room).text;
     } else if (state.view === 'detail') {
-      dom.sub.textContent = state.room?.group ? '' : (state.room?.name || '');
+      dom.sub.textContent = state.room?.group || state.room?.custom ? '' : (state.room?.name || '');
     } else if (state.view === 'alarm' && state.alarm) {
       dom.sub.textContent = alarmInfo(state.entities.get(state.alarm.id)).short;
-    } else if (state.view === 'code' || state.view === 'where') {
+    } else if (state.view === 'code' || state.view === 'where' || state.view === 'toggle') {
       dom.sub.textContent = '';
     } else if (state.view === 'tv') {
       dom.sub.textContent = tvSummary();
@@ -738,6 +817,7 @@
     for (const [key, el] of Object.entries(dom.views)) el.hidden = key !== name;
     state.view = name;
     dom.title.textContent = title || dom.views[name].dataset.title;
+    dom.title.style.fontSize = dom.title.textContent.length > 16 ? '17px' : '';
     dom.back.hidden = name === 'home';
     if (!focusTarget) dom.views[name].scrollTop = 0;
     updateHud();
@@ -761,13 +841,26 @@
   function selectEntity(id) {
     const d = domainOf(id);
     if (d === 'alarm_control_panel') return openAlarm(id, 'room');
+    if (d === 'sensor') {
+      return openInfo({
+        name: displayName(id, ''), icon: iconFor(id), key: id,
+        text: () => ({ text: entityStatus(id).text, away: false }),
+      });
+    }
     if (hasDetail(id)) return openDetail(id);
     if (d === 'button' || d === 'input_button') return pressButton(id);
-    if (d === 'binary_sensor' || d === 'sensor') {
+    if (d === 'binary_sensor') {
       toast(`${displayName(id, state.room?.group ? '' : state.room?.name)}: ${entityStatus(id).text}`);
       return;
     }
     return toggleEntity(id);
+  }
+
+  // A tile in a custom room (see CUSTOM_ROOMS).
+  function selectItem(it) {
+    if (it.window) return openToggle(it.entity, it.title || it.name);
+    if (it.flood) return openDetail(it.entity, it.title || it.name);
+    return selectEntity(it.entity);
   }
 
   function roomTile(id) {
@@ -781,8 +874,8 @@
     } else if (state.view === 'alarm') {
       if (state.alarm?.from === 'room' && state.room) openView('room', state.room.name, roomTile(state.alarm.id));
       else openView('home');
-    } else if (state.view === 'where' && state.room) {
-      openView('room', state.room.name, roomTile(state.where?.key));
+    } else if ((state.view === 'where' || state.view === 'toggle') && state.room) {
+      openView('room', state.room.name, roomTile(state.view === 'where' ? state.where?.key : state.toggle?.id));
     } else if (state.view === 'detail' && state.room) {
       const id = state.detail?.id;
       flushAdjust();
@@ -994,8 +1087,9 @@
       value: range ? a.target_temp_low : (a.temperature ?? a.current_temperature ?? min),
       min, max, meterMin: min, meterMax: max - span,
       step: a.target_temp_step ?? (F ? 1 : 0.5),
-      unit: '°',
-      caption: `Now ${fmtNum(a.current_temperature)}° · ${a.hvac_action || HVAC_LABEL[s.state] || s.state}`,
+      oneDec: !isHallwayThermostat(id),
+      unit: isHallwayThermostat(id) ? '°' : '°F',
+      caption: `Now ${isHallwayThermostat(id) ? fmtNum(a.current_temperature) + '°' : fmt1(a.current_temperature) + '°F'} · ${a.hvac_action || HVAC_LABEL[s.state] || s.state}`,
       mode: s.state,
       modes: climateModes(a),
       fanModes: a.fan_modes || [],
@@ -1003,10 +1097,10 @@
     };
   }
 
-  function openDetail(id) {
-    state.detail = { id, model: null, value: null, lockUntil: 0, timer: null };
+  function openDetail(id, title) {
+    state.detail = { id, title, model: null, value: null, lockUntil: 0, timer: null };
     renderDetail(true);
-    openView('detail', displayName(id, state.room?.group ? '' : state.room?.name));
+    openView('detail', title || displayName(id, state.room?.group ? '' : state.room?.name));
   }
 
   // Polls refresh the readout, except just after local input (so it doesn't jump back).
@@ -1022,10 +1116,10 @@
     const { model: m, value } = state.detail;
     const off = !m.on && m.kind === 'light';
     const d = dom.detail;
-    d.root.dataset.kind = m.kind;
+    d.root.dataset.kind = FLOOD_IDS.has(state.detail.id) ? 'flood' : m.kind;
     const coverWord = m.kind === 'cover' && !m.hasPos;
     d.value.textContent = m.unavailable ? '--' : off ? 'Off' : coverWord ? m.status
-      : m.range ? `${fmtNum(value)}–${fmtNum(value + m.span)}` : fmtNum(value);
+      : m.range ? `${(m.oneDec ? fmt1 : fmtNum)(value)}–${(m.oneDec ? fmt1 : fmtNum)(value + m.span)}` : (m.oneDec ? fmt1 : fmtNum)(value);
     d.unit.textContent = off || m.unavailable || coverWord ? '' : m.unit;
     d.readout.classList.toggle('is-word', coverWord);
     d.readout.classList.toggle('is-off', !m.on);
@@ -1051,6 +1145,26 @@
     d.fan.hidden = !(climate && m.fanModes.length > 1);
     d.modeLabel.textContent = `Mode: ${m.mode === 'off' ? '—' : HVAC_LABEL[m.mode] || cap(m.mode)}`;
     d.fanLabel.textContent = `Fan: ${cap(m.fan) || '—'}`;
+
+    // Flood-light layout: "On 75%" status line and Turn Off / Turn On buttons
+    d.statusWord.textContent = m.unavailable ? 'Offline' : m.on ? 'On' : 'Off';
+    d.statusPct.textContent = m.on && !m.unavailable ? `${fmtNum(value)}%` : '';
+    d.statusWord.classList.toggle('is-on', m.on && !m.unavailable);
+    d.name.textContent = state.detail.title || '';
+  }
+
+  async function floodPower(on) {
+    const det = state.detail;
+    if (!det) return;
+    flushAdjust();
+    det.lockUntil = 0;
+    const s = state.entities.get(det.id);
+    if (!s || isOffline(s)) { toast('Device offline', true); return; }
+    s.state = on ? 'on' : 'off'; // optimistic
+    refreshVisible();
+    // Plain light.turn_on / turn_off work with the MQTT (Zigbee2MQTT) Hue light; turn_on restores its last brightness.
+    await safely(() => callService('light', on ? 'turn_on' : 'turn_off', { entity_id: det.id }));
+    schedulePoll(700);
   }
 
   function adjustBy(dir) {
@@ -1315,19 +1429,56 @@
   }
 
   function openWhere(dev, key) {
-    state.where = { dev, key };
+    openInfo({ name: dev.name, icon: dev.icon, key, text: () => deviceRoom(dev) });
+  }
+
+  // A read-only window: an icon, a name, and a big value underneath (device room, sensor temperature…).
+  function openInfo(info) {
+    state.where = info;
     paintWhere();
-    openView('where', dev.name);
+    openView('where', info.name);
   }
 
   function paintWhere() {
-    if (!state.where) return;
-    const { dev } = state.where;
-    const r = deviceRoom(dev);
-    dom.where.icon.querySelector('use').setAttribute('href', `#i-${dev.icon}`);
-    dom.where.device.textContent = dev.name;
+    const w = state.where;
+    if (!w) return;
+    const r = w.text();
+    dom.where.icon.querySelector('use').setAttribute('href', `#i-${w.icon}`);
+    dom.where.device.textContent = w.name;
     dom.where.room.textContent = r.text;
-    dom.where.room.classList.toggle('is-away', r.away);
+    dom.where.room.classList.toggle('is-away', !!r.away);
+  }
+
+  /* ---------------------------------------------------------------------
+     Toggle window: a status (On / Off) and an On / Off switch for one entity
+     --------------------------------------------------------------------- */
+  function openToggle(id, title) {
+    state.toggle = { id, title };
+    paintToggle();
+    openView('toggle', title);
+  }
+
+  function paintToggle() {
+    if (!state.toggle) return;
+    const s = state.entities.get(state.toggle.id);
+    const offline = isOffline(s);
+    const on = s?.state === 'on';
+    dom.toggle.title.textContent = state.toggle.title || '';
+    dom.toggle.status.textContent = offline ? 'Offline' : on ? 'On' : 'Off';
+    dom.toggle.status.classList.toggle('is-on', on && !offline);
+    dom.toggle.sw.classList.toggle('is-on', on && !offline);
+    dom.toggle.sw.setAttribute('aria-checked', String(on && !offline));
+  }
+
+  async function setToggle(on) {
+    const id = state.toggle?.id;
+    const s = state.entities.get(id);
+    if (!s || isOffline(s)) { toast('Device offline', true); return; }
+    if ((s.state === 'on') === on) { bump(dom.toggle.sw); return; }
+    s.state = on ? 'on' : 'off'; // optimistic
+    refreshVisible();
+    await safely(() => callService(domainOf(id), on ? 'turn_on' : 'turn_off', { entity_id: id }));
+    schedulePoll(600);
   }
 
   /* ---------------------------------------------------------------------
@@ -1475,6 +1626,12 @@
 
       if (action === 'back') { if (!e.repeat) goBack(); return; }
 
+      // Toggle switch: left = Off, right = On
+      if ((action === 'left' || action === 'right') && document.activeElement === dom.toggle.sw) {
+        setToggle(action === 'right');
+        return;
+      }
+
       // Adjust mode: left/right change the value instead of moving focus (key repeat = hold).
       if ((action === 'left' || action === 'right') && document.activeElement === dom.detail.adjust) {
         adjustBy(action === 'right' ? 1 : -1);
@@ -1550,6 +1707,9 @@
     });
     dom.detail.power._select = detailPower;
     dom.detail.stop._select = detailStop;
+    dom.detail.floodOff._select = () => floodPower(false);
+    dom.detail.floodOn._select = () => floodPower(true);
+    dom.toggle.sw._select = () => setToggle(state.entities.get(state.toggle?.id)?.state !== 'on');
     dom.detail.mode._select = detailMode;
     dom.detail.fan._select = detailFan;
   }
@@ -1661,6 +1821,12 @@
       const dist = `sensor.ibeacon_${u}_100_40004_distance`;
       db.set(dist, { entity_id: dist, state: '2.4', attributes: { friendly_name: `iBeacon:${u}-distance`, unit_of_measurement: 'm' } });
     }
+    const put = (id, st, attributes) => db.set(id, { entity_id: id, state: st, attributes });
+    put('switch.computer_room_light_switch_switch_2', 'off', { friendly_name: 'Computer Room Light Switch' });
+    put('input_boolean.computer_room_light_automation_override', 'on', { friendly_name: 'Computer Room Light Automation Override' });
+    put('light.0x001788010cc19bf1', 'on', { friendly_name: '0x001788010cc19bf1', brightness: 191, supported_color_modes: ['color_temp', 'xy'] });
+    put('sensor.garage_temperature_sensor_temperature', '21.3', { friendly_name: 'Garage Temperature Sensor Temperature', unit_of_measurement: '°C', device_class: 'temperature' });
+    put('sensor.living_room_temperature', '71.96', { friendly_name: 'Living Room Temperature', unit_of_measurement: '°F', device_class: 'temperature' });
     db.set('media_player.samsung_tv', {
       entity_id: 'media_player.samsung_tv', state: 'on',
       attributes: { friendly_name: 'Samsung TV', volume_level: 0.18, is_volume_muted: false },

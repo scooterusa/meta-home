@@ -1,37 +1,3 @@
-This is a modified fork of the original project shown below. 
-
-This build has the following:
-- This allows the use of a Cloudflare tunnel
-- Room modifications to only show specific desired rooms and hide other rooms/areas
-- Entity modification to only show lights, switches, VACA controls (smart outlet for power cycle and refresh), some sensor info (motion sensor detection, ibeacon room detection), hvac controls, garage door control (and operation status) and alarmo control. 
-- Entity name changes for the Garage Door controls so that it does not show the esp32 device name
-
-
-
-Note - This github repository is specific for my needs/setup. If you want to use it for yours, you will need to update the necessary entries in the following the files below
-- api/ha.js
-- app.js
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Home Deck
 
 A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×600, dark, high-contrast HUD that you drive with the Neural Band (swipe to move, pinch to select).
@@ -184,3 +150,9 @@ The alarm and garage door need the current `api/ha.js`. Older copies of the prox
 
 - `NAME_OVERRIDES` in `app.js` renames entities (the ratGDO door and light show as "Garage Door" and "Garage Light").
 - `ONOFF_VIA` makes a light's on/off go to a wall switch while brightness still goes to the light. It is set up for Living Room Back Right, and the Living Room "All Lights" tile follows the same rule. Add `entity: 'switch.your_id'` to pin the wall switch if it isn't found automatically.
+
+## Custom rooms, flood lights and temperature sensors
+
+- `CUSTOM_ROOMS` in `app.js` builds tiles from entity IDs you pick: **Computer Room** (Computer Light switch plus a Light Override toggle window, shown nowhere else) and **Floodlights** (Zone 1, with a status/brightness screen and Turn Off / Turn On buttons).
+- `CLIMATE_EXTRAS` adds the Outside Temp Sensor and Livingroom Temp Sensor under the Climate tile. Tapping one opens a window with its name and temperature.
+- Temperature sensors and non-hallway thermostats show Fahrenheit with one decimal place (for example `72.0°F`). The hallway thermostat keeps its original format.
