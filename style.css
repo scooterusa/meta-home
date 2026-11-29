@@ -543,6 +543,36 @@ html, body {
   font-weight: 600;
 }
 
+/* --- Device location ---------------------------------------------------- */
+.where {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.where-icon { font-size: 76px; color: var(--accent); }
+.where-device {
+  font-size: 22px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.where-room {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 60px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  text-shadow: 0 0 24px rgba(63, 224, 255, .45);
+}
+.where-room.is-away { color: var(--dim); text-shadow: none; }
+
 /* --- Footer hints ------------------------------------------------------ */
 .hints {
   display: flex;

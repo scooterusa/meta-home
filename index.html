@@ -41,6 +41,10 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
     <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="12" cy="6" r="2.5"/><path d="M12 10v6M8 20l4-4 4 4M7 12.5l5-2.5 5 2.5"/></symbol>
     <symbol id="i-touch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-watch" viewBox="0 0 24 24"><rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
     <symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8"/><path d="M7 16h10M7 18.5h10"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
     <symbol id="i-blinds" viewBox="0 0 24 24"><path d="M4 4h16"/><path d="M6 4v14M18 4v14"/><path d="M6 8h12M6 12h12M6 16h12"/></symbol>
@@ -149,6 +153,14 @@
               <svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>
             </button>
           </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-where" data-title="Location" aria-label="Device location" hidden>
+        <div class="where">
+          <svg class="ico where-icon" id="whereIcon" aria-hidden="true"><use href="#i-pin"/></svg>
+          <div class="where-device" id="whereDevice"></div>
+          <div class="where-room" id="whereRoom">--</div>
         </div>
       </section>
 

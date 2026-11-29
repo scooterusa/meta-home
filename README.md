@@ -137,3 +137,7 @@ An independent hobby project. Not affiliated with or endorsed by Meta, Home Assi
 ## Choosing what each room shows
 
 `app.js` has a `ROOMS` list (and `HIDE_EVERYWHERE` for devices to hide in every room). A rule can hide a room entirely, or restrict it to a whitelist of entities (matched against entity ID + friendly name), in the order listed. Rooms with no rule show lights, switches, covers, climate and alarm entities as normal. Buttons, helper toggles and sensors only appear in rooms whose rule lists them. The Living Room rule also adds an **All Lights** tile that switches its lights together.
+
+## Device Location
+
+Home has a **Device Location** category with one tile per tracked device (`DEVICES` in `app.js`). Pressing a tile shows only the room that device is in, taken from its ESPresence / iBeacon sensor. Each device is found by matching part of its iBeacon UUID. If the wrong entity is picked, add `entity: 'sensor.your_entity_id'` to that device. The TV Remote tile is hidden by default (`showTv: false`).

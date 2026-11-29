@@ -38,6 +38,7 @@
     pollMs: 5000,
     tvMediaPlayer: null, // e.g. 'media_player.samsung_tv' — null = auto-detect
     tvRemote: null,      // e.g. 'remote.samsung_tv'
+    showTv: false,       // true = show the TV Remote tile on Home
 
     // Which kinds of entity to show. Add 'fan', 'scene' or 'script' back if you want them
     // (the proxy in api/ha.js already allows them).
@@ -87,11 +88,13 @@
      Rooms with no rule (e.g. "Wall Switch - Living room") show lights, switches, covers,
      climate and alarm entities as normal.
      --------------------------------------------------------------------- */
-  const HIDE_EVERYWHERE = [/an?thom/, /rf ?ir\b/, /human presence/, /led indicat/];
+  const HIDE_EVERYWHERE = [/an?thom/, /rf ?ir\b/, /human presence/, /led indicat/, /espresence/, /ibeacon/];
 
   const LIGHT = /^light\./;
   const ROOMS = [
-    { area: /^bedroom ?1$/, hide: true },
+    { area: /^bedroom[ -]?[12]$/, hide: true },
+    { area: /^living[ -]?room[ -]?[12]$/, hide: true },
+    { area: /^back[ -]?yard$/, hide: true },
     { area: /^laundry/, hide: true },
     { area: /^back ?yard\b.*zone ?4$/, hide: true },
 
@@ -120,6 +123,17 @@
   ];
 
   const ALL_DOMAINS = [...CONFIG.domains, ...CONFIG.extraDomains];
+
+  /* "Device Location" category: one tile per tracked device; pressing it shows the room it is in.
+     The room comes from the ESPresence / iBeacon entity whose id or name contains `match`.
+     If the wrong entity is picked, set `entity: 'sensor.your_entity_id'` to pin it. */
+  const DEVICES = [
+    { name: 'Galaxy Tab A9+',    icon: 'tablet', match: /ccd7f9a0/ },
+    { name: 'Pixel 11 Pro',      icon: 'phone',  match: /6f1a750b/ },
+    { name: 'Galaxy Watch Ultra', icon: 'watch', match: /6355ab20/ },
+  ];
+  const DEVICE_SKIP = /distance|rssi|battery|max|variance|tx power|mac|ssid/;
+  const DEVICE_GROUP = { id: '_devices', kind: 'devices', name: 'Device Location', icon: 'pin', group: true, entities: [], devices: DEVICES };
 
   // Samsung TV: prefer media_player services, fall back to remote KEY_* codes.
   const TV_ACTIONS = {
@@ -205,7 +219,7 @@
     toast: $('#toast'),
     views: {
       home: $('#view-home'), room: $('#view-room'), detail: $('#view-detail'),
-      alarm: $('#view-alarm'), code: $('#view-code'), tv: $('#view-tv'),
+      alarm: $('#view-alarm'), code: $('#view-code'), where: $('#view-where'), tv: $('#view-tv'),
     },
     detail: {
       root: $('#detail'),
@@ -229,6 +243,7 @@
       caption: $('#alarmCaption'),
       buttons: [...document.querySelectorAll('[data-alarm]')],
     },
+    where: { icon: $('#whereIcon'), device: $('#whereDevice'), room: $('#whereRoom') },
     code: {
       display: $('#codeDisplay'),
       caption: $('#codeCaption'),
@@ -248,7 +263,8 @@
     alarm: null,    // { id, from: 'home' | 'room' }
     codeFor: null,  // { action }
     code: '',
-  };
+    where: null,    // { dev, key } — device shown on the Device Location screen
+      };
 
   /* ---------------------------------------------------------------------
      Home Assistant API
@@ -346,6 +362,10 @@
 
   // Quick-access groups built from every matching entity, whether or not it has an area.
   function buildGroups() {
+    return [...buildEntityGroups(), DEVICE_GROUP];
+  }
+
+  function buildEntityGroups() {
     if (!CONFIG.showGroups || state.areas.some((a) => a.fallback)) return [];
     const ids = [...state.entities.keys()].filter(isShown);
     const displayed = new Set(state.areas.flatMap((a) => a.entities)); // lights/switches: only what rooms show
@@ -482,6 +502,7 @@
 
   // Summary line + state for a room tile or a quick-access group tile.
   function areaSummary(area) {
+    if (area.kind === 'devices') return { text: `${area.devices.length} devices`, on: 0, alert: false };
     const ents = area.entities;
     const sts = ents.map(entityStatus);
 
@@ -546,10 +567,10 @@
         extraClass: 'tile-feature', more: g.kind === 'alarm' && g.entities.length === 1,
         onSelect: () => openGroup(g),
       })),
-      makeTile({
+      ...(CONFIG.showTv ? [makeTile({
         key: 'tv', name: 'TV Remote', meta: tvSummary(), iconName: 'tv',
         extraClass: 'tile-feature', onSelect: () => openView('tv'),
-      }),
+      })] : []),
       ...state.areas.map((area) => makeTile({
         key: `area:${area.id}`, name: area.name, meta: areaSummary(area).text,
         iconName: 'door', onSelect: () => openRoom(area),
@@ -566,6 +587,14 @@
   }
 
   function renderRoom(area) {
+    if (area.kind === 'devices') {
+      dom.roomGrid.replaceChildren(...area.devices.map((dev, i) => makeTile({
+        key: `dev:${i}`, name: dev.name, meta: 'Tap to locate', iconName: dev.icon,
+        onSelect: () => openWhere(dev, `dev:${i}`),
+      })));
+      refreshVisible();
+      return;
+    }
     const tiles = area.entities.map((id) => makeTile({
       key: id,
       name: displayName(id, area.group ? '' : area.name),
@@ -606,6 +635,7 @@
       }
     }
     for (const tile of dom.roomGrid.querySelectorAll('.tile')) {
+      if (tile.dataset.key.startsWith('dev:')) continue;
       if (tile.dataset.key === '__all') {
         const s = roomLightsStatus();
         setTileStatus(tile, s.text, s.on, false, false);
@@ -618,6 +648,7 @@
     document.querySelector('[data-tv="mute"]').classList.toggle('is-on', !!player?.attributes?.is_volume_muted);
     if (state.view === 'detail') renderDetail();
     if (state.view === 'alarm') renderAlarm();
+    if (state.view === 'where') paintWhere();
     updateHud();
   }
 
@@ -630,7 +661,7 @@
       dom.sub.textContent = state.room?.group ? '' : (state.room?.name || '');
     } else if (state.view === 'alarm' && state.alarm) {
       dom.sub.textContent = alarmInfo(state.entities.get(state.alarm.id)).short;
-    } else if (state.view === 'code') {
+    } else if (state.view === 'code' || state.view === 'where') {
       dom.sub.textContent = '';
     } else if (state.view === 'tv') {
       dom.sub.textContent = tvSummary();
@@ -688,6 +719,8 @@
     } else if (state.view === 'alarm') {
       if (state.alarm?.from === 'room' && state.room) openView('room', state.room.name, roomTile(state.alarm.id));
       else openView('home');
+    } else if (state.view === 'where' && state.room) {
+      openView('room', state.room.name, roomTile(state.where?.key));
     } else if (state.view === 'detail' && state.room) {
       const id = state.detail?.id;
       flushAdjust();
@@ -1158,6 +1191,46 @@
   }
 
   /* ---------------------------------------------------------------------
+     Device Location: which room a tracked device (ESPresence iBeacon) is in
+     --------------------------------------------------------------------- */
+  function resolveDevice(dev) {
+    if (dev.entity && state.entities.has(dev.entity)) return dev.entity;
+    const rank = (id) => { const i = ['sensor', 'device_tracker'].indexOf(domainOf(id)); return i < 0 ? 2 : i; };
+    return [...state.entities.keys()]
+      .filter((id) => dev.match.test(entText(id)) && !DEVICE_SKIP.test(entText(id)))
+      .sort((x, y) => rank(x) - rank(y) || x.length - y.length)[0] || null;
+  }
+
+  const titleCase = (s) => String(s).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  function deviceRoom(dev) {
+    const s = state.entities.get(resolveDevice(dev));
+    if (!s) return { text: 'Not found', away: true };
+    if (s.state === 'unavailable' || s.state === 'unknown') return { text: 'Unknown', away: true };
+    let v = s.state;
+    if (domainOf(s.entity_id) === 'device_tracker') v = s.attributes?.room || s.attributes?.location || s.state;
+    if (v === 'not_home') return { text: 'Away', away: true };
+    if (v === 'home') return { text: 'Home', away: false };
+    return { text: titleCase(v), away: false };
+  }
+
+  function openWhere(dev, key) {
+    state.where = { dev, key };
+    paintWhere();
+    openView('where', dev.name);
+  }
+
+  function paintWhere() {
+    if (!state.where) return;
+    const { dev } = state.where;
+    const r = deviceRoom(dev);
+    dom.where.icon.querySelector('use').setAttribute('href', `#i-${dev.icon}`);
+    dom.where.device.textContent = dev.name;
+    dom.where.room.textContent = r.text;
+    dom.where.room.classList.toggle('is-away', r.away);
+  }
+
+  /* ---------------------------------------------------------------------
      Samsung TV
      --------------------------------------------------------------------- */
   const tvBusy = new Set();
@@ -1414,6 +1487,10 @@
       { id: 'laundry', name: 'Laundry Room', entities: ['light.laundry_room_light'] },
       { id: 'living_room', name: 'Living Room', entities: ['light.living_room_front_right', 'light.living_room_back_right', 'light.living_room_front_left', 'light.living_room_back_left', 'switch.living_room_echo_show_power', 'button.xenoassist_living_room_mute', 'button.xenoassist_living_room_refresh'] },
       { id: 'wall_switch', name: 'Wall Switch - Living room', entities: ['light.wall_switch_living_room_main', 'switch.wall_switch_living_room_fan'] },
+      { id: 'lr1', name: 'LIVING-ROOM1', entities: ['light.lr1_node_light'] },
+      { id: 'lr2', name: 'LIVING-ROOM2', entities: ['light.lr2_node_light'] },
+      { id: 'br2', name: 'Bedroom2', entities: ['light.br2_node_light'] },
+      { id: 'backyard', name: 'Back Yard', entities: ['light.back_yard_light'] },
       { id: 'zone4', name: 'Back Yard - Zone 4', entities: ['switch.back_yard_zone_4'] },
     ];
     const title = (id) => id.split('.')[1].split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -1465,6 +1542,17 @@
       }
       db.set(id, { entity_id: id, state: st, attributes });
     });
+    const beacons = {
+      'ccd7f9a0_be2d_42f0_9511_418120a2a97a': 'living_room',
+      '6f1a750b_3955_4933_8e6a_812be09412ac': 'bedroom',
+      '6355ab20_626c_40e6_9ade_a1bc4bd77ade': 'not_home',
+    };
+    for (const [u, room] of Object.entries(beacons)) {
+      const id = `sensor.ibeacon_${u}_100_40004`;
+      db.set(id, { entity_id: id, state: room, attributes: { friendly_name: `iBeacon:${u.replace(/_/g, '-')}-100-40004` } });
+      const dist = `sensor.ibeacon_${u}_100_40004_distance`;
+      db.set(dist, { entity_id: dist, state: '2.4', attributes: { friendly_name: `iBeacon:${u}-distance`, unit_of_measurement: 'm' } });
+    }
     db.set('media_player.samsung_tv', {
       entity_id: 'media_player.samsung_tv', state: 'on',
       attributes: { friendly_name: 'Samsung TV', volume_level: 0.18, is_volume_muted: false },
