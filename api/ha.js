@@ -1,22 +1,73 @@
-
 /* ==========================================================================
    Home Deck - Home Assistant proxy
    Cloudflare Access Service Token support
+
+   Only the services listed in ALLOWED_SERVICES can be called, and every call
+   must name explicit entity_ids that belong to the service's own domain.
+   Locks, covers other than via cover.*, and anything else are unreachable.
    ========================================================================== */
 
 const crypto = require('crypto');
 
-const SERVICE_DOMAINS = new Set([
-  'light', 'switch', 'fan', 'climate', 'scene', 'script',
-  'media_player', 'remote', 'homeassistant',
-]);
+const ONOFF = ['turn_on', 'turn_off', 'toggle'];
 
-function isAllowed(method, path) {
-  if (path === 'states') return method === 'GET';
-  if (path === 'template') return method === 'POST';
+const ALLOWED_SERVICES = {
+  light: ONOFF,
+  switch: ONOFF,
+  fan: ONOFF,
+  cover: ['open_cover', 'close_cover', 'stop_cover', 'set_cover_position', 'toggle'],
+  input_boolean: ONOFF,
+  button: ['press'],
+  input_button: ['press'],
+  climate: ['turn_on', 'turn_off', 'set_temperature', 'set_hvac_mode', 'set_fan_mode', 'set_preset_mode'],
+  alarm_control_panel: [
+    'alarm_disarm',
+    'alarm_arm_home',
+    'alarm_arm_away',
+    'alarm_arm_night',
+    'alarm_arm_vacation',
+    'alarm_arm_custom_bypass',
+  ], // no alarm_trigger
+  scene: ['turn_on'],
+  script: ['turn_on'],
+  media_player: [
+    'toggle', 'turn_on', 'turn_off',
+    'volume_up', 'volume_down', 'volume_mute',
+    'media_play_pause', 'media_play', 'media_pause',
+  ],
+  remote: ['send_command'],
+};
+
+// Service data keys that would let a call target something other than the named entities.
+const BLOCKED_TARGET_KEYS = ['area_id', 'device_id', 'floor_id', 'label_id', 'target'];
+
+function entityIdsOf(body) {
+  const raw = body && body.entity_id;
+  if (typeof raw === 'string') return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (Array.isArray(raw)) return raw.map((s) => String(s).trim()).filter(Boolean);
+  return [];
+}
+
+// Returns null when the request is allowed, otherwise a short reason it was blocked.
+function blockReason(method, path, body) {
+  if (path === 'states') return method === 'GET' ? null : 'states is read-only';
+  if (path === 'template') return method === 'POST' ? null : 'template needs POST';
 
   const m = /^services\/([a-z_]+)\/([a-z_]+)$/.exec(path);
-  return method === 'POST' && !!m && SERVICE_DOMAINS.has(m[1]);
+  if (method !== 'POST' || !m) return `Blocked: ${method} ${path || '(no path)'}`;
+
+  const [, domain, service] = m;
+  if (!(ALLOWED_SERVICES[domain] || []).includes(service)) return `Blocked: ${domain}.${service} is not on the allowlist`;
+
+  const data = body && typeof body === 'object' ? body : {};
+  const bad = BLOCKED_TARGET_KEYS.find((k) => k in data);
+  if (bad) return `Blocked: "${bad}" targeting is not allowed`;
+
+  const ids = entityIdsOf(data);
+  if (!ids.length) return `Blocked: ${domain}.${service} needs an entity_id`;
+  const wrong = ids.find((id) => !id.startsWith(`${domain}.`));
+  if (wrong) return `Blocked: ${wrong} is not a ${domain} entity`;
+  return null;
 }
 
 function keyMatches(given, expected) {
@@ -59,10 +110,15 @@ module.exports = async (req, res) => {
 
   const path = String(req.query.path || '');
 
-  if (!isAllowed(req.method, path)) {
-    return res.status(403).json({
-      error: 'Not allowed'
-    });
+  // Vercel parses JSON bodies, but accept a raw string too.
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch { body = {}; }
+  }
+
+  const reason = blockReason(req.method, path, body);
+  if (reason) {
+    return res.status(403).json({ error: reason });
   }
 
   try {
@@ -79,12 +135,18 @@ module.exports = async (req, res) => {
           'CF-Access-Client-Secret': CF_ACCESS_CLIENT_SECRET,
         },
         body: req.method === 'POST'
-          ? JSON.stringify(req.body ?? {})
+          ? JSON.stringify(body ?? {})
           : undefined,
       }
     );
 
     const text = await upstream.text();
+
+    if (upstream.status === 403) {
+      return res.status(502).json({
+        error: 'Cloudflare or Home Assistant refused the request (403)'
+      });
+    }
 
     if (upstream.status === 401) {
       return res.status(502).json({
