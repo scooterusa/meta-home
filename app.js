@@ -110,8 +110,7 @@
       // The door itself lives under "Garage Doors" on Home, so it is hidden here.
       show: [/^cover\./, /light/], hideMatch: [/^cover\./, /dry contact/] },
     { area: /^hallway$/,
-      show: [/^climate\./, LIGHT, /^sensor\.bathroom motion sensor temperature/],
-      add: ['sensor.bathroom_motion_sensor_temperature'] }, // lives in another area, so add it explicitly
+      show: [/^climate\./, LIGHT] },
     { area: /^kitchen$/,
       show: [LIGHT] },
     { area: /^living ?room$/, allLights: true,
@@ -149,7 +148,11 @@
   const FLOOD_IDS = new Set(CUSTOM_ROOMS.flatMap((r) => r.items.filter((i) => i.flood).map((i) => i.entity)));
 
   // Extra read-only entries shown under the Climate tile (name comes from NAME_OVERRIDES).
-  const CLIMATE_EXTRAS = ['sensor.garage_temperature_sensor_temperature', 'sensor.living_room_temperature'];
+  const CLIMATE_EXTRAS = [
+    'sensor.garage_temperature_sensor_temperature',
+    'sensor.living_room_temperature',
+    'sensor.bathroom_motion_sensor_temperature',
+  ];
 
   // Friendly-name replacements. An entity matches when every `all` regex matches and no `none` regex does.
   const NAME_OVERRIDES = [
