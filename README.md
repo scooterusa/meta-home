@@ -141,3 +141,7 @@ An independent hobby project. Not affiliated with or endorsed by Meta, Home Assi
 ## Device Location
 
 Home has a **Device Location** category with one tile per tracked device (`DEVICES` in `app.js`). Pressing a tile shows only the room that device is in, taken from its ESPresence / iBeacon sensor. Each device is found by matching part of its iBeacon UUID. If the wrong entity is picked, add `entity: 'sensor.your_entity_id'` to that device. The TV Remote tile is hidden by default (`showTv: false`).
+
+## "Not allowed" or "Proxy is out of date"
+
+The alarm and garage door need the current `api/ha.js`. Older copies of the proxy only allowed lights and switches, so alarm and cover calls are refused with a bare "Not allowed". After editing, redeploy to Vercel (commit and push, or run `vercel --prod`). The current proxy returns the exact reason a call was blocked.

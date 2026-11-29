@@ -1272,7 +1272,10 @@
 
   function friendlyError(err) {
     if (err?.status === 401) return APP_KEY ? 'App key is wrong' : 'Open with ?key=… to connect';
-    if (err?.status === 403) return 'Not allowed';
+    if (err?.status === 403) {
+      // Old proxy builds only say "Not allowed"; current ones say exactly what was blocked.
+      return err.message === 'Not allowed' ? 'Proxy is out of date: redeploy api/ha.js' : err.message;
+    }
     if (err instanceof TypeError) return 'Can’t reach Home Assistant';
     return err?.message || 'Something went wrong';
   }
