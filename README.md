@@ -1,33 +1,3 @@
-This is a modified fork of the original project shown below. 
-
-This build has the following:
-- This allows the use of a Cloudflare tunnel
-- Room modifications to only show specific desired rooms and hide other rooms/areas
-- Entity modification to only show lights, switches, VACA controls (smart outlet for power cycle and refresh), some sensor info (motion sensor detection, ibeacon room detection), hvac controls, garage door control (and operation status) and alarmo control. 
-- Entity name changes for the Garage Door controls so that it does not show the esp32 device name
-
-
-
-Note - This github repository is specific for my needs/setup. If you want to use it for yours, you will need to update the necessary entries in the following the files below
-- api/ha.js
-- app.js
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Home Deck
 
 A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×600, dark, high-contrast HUD that you drive with the Neural Band (swipe to move, pinch to select).
@@ -175,3 +145,8 @@ Home has a **Device Location** category with one tile per tracked device (`DEVIC
 ## "Not allowed" or "Proxy is out of date"
 
 The alarm and garage door need the current `api/ha.js`. Older copies of the proxy only allowed lights and switches, so alarm and cover calls are refused with a bare "Not allowed". After editing, redeploy to Vercel (commit and push, or run `vercel --prod`). The current proxy returns the exact reason a call was blocked.
+
+## Name changes and wall-switch routing
+
+- `NAME_OVERRIDES` in `app.js` renames entities (the ratGDO door and light show as "Garage Door" and "Garage Light").
+- `ONOFF_VIA` makes a light's on/off go to a wall switch while brightness still goes to the light. It is set up for Living Room Back Right, and the Living Room "All Lights" tile follows the same rule. Add `entity: 'switch.your_id'` to pin the wall switch if it isn't found automatically.

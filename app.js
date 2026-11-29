@@ -99,7 +99,7 @@
     { area: /^back ?yard\b.*zone ?4$/, hide: true },
 
     { area: /^bathroom$/,
-      show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery/] },
+      show: [LIGHT, /occupancy|motion/], hideMatch: [/illuminance|lux|battery|identi/] },
     { area: /^bedroom$/,
       show: [LIGHT, /echo show.*power/, /^switch\..*echo show/, /xeno ?assist.*mute/, /xeno ?assist.*refresh/] },
     { area: /^computer ?room$/,
@@ -107,7 +107,8 @@
     { area: /^front ?yard$/,
       show: [/flood/] },
     { area: /^garage$/,
-      show: [/^cover\./, /light/] },
+      // The door itself lives under "Garage Doors" on Home, so it is hidden here.
+      show: [/^cover\./, /light/], hideMatch: [/^cover\./, /dry contact/] },
     { area: /^hallway$/,
       show: [/^climate\./, LIGHT] },
     { area: /^kitchen$/,
@@ -120,6 +121,25 @@
         /echo show.*power/, /^switch\..*echo show/,
         /xeno ?assist.*mute/, /xeno ?assist.*refresh/,
       ] },
+  ];
+
+  // Friendly-name replacements. An entity matches when every `all` regex matches and no `none` regex does.
+  const NAME_OVERRIDES = [
+    { all: [/^cover\./, /ratgdo/], name: 'Garage Door' },
+    { all: [/^light\./, /ratgdo/], none: [/dry contact/], name: 'Garage Light' },
+  ];
+
+  // On/off for these lights goes through a wall switch instead; brightness still goes to the light.
+  // area: room the light is in (area name regex). light: matches the light (entity text).
+  // via: matches the wall switch entity (or set `entity: 'switch.your_id'` to pin it).
+  const ONOFF_VIA = [
+    {
+      area: /^living ?room$/,
+      light: [/^light\./, /back.*right|right.*back/],
+      lightNot: [/wall switch/],
+      via: [/wall switch/, /back.*right|right.*back/],
+      entity: null,
+    },
   ];
 
   const ALL_DOMAINS = [...CONFIG.domains, ...CONFIG.extraDomains];
@@ -305,6 +325,42 @@
     return ROOMS.find((r) => r.area.test(n));
   };
 
+  // Wall switch that controls on/off for a light (see ONOFF_VIA), or null.
+  function viaSwitch(id) {
+    if (domainOf(id) !== 'light') return null;
+    const t = entText(id);
+    for (const r of ONOFF_VIA) {
+      if (!r.light.every((re) => re.test(t)) || (r.lightNot || []).some((re) => re.test(t))) continue;
+      if (!state.areas.some((ar) => r.area.test(String(ar.name).trim().toLowerCase()) && ar.entities.includes(id))) continue;
+      if (r.entity && state.entities.has(r.entity)) return r.entity;
+      const hit = [...state.entities.keys()].find((k) =>
+        k !== id && ['switch', 'light', 'fan', 'input_boolean'].includes(domainOf(k)) &&
+        r.via.every((re) => re.test(entText(k))) && !/^light\..*living room back right$/.test(entText(k)));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  // Effective on/off for a light: a wall switch that is off means the light is off.
+  function lightOn(id) {
+    const via = viaSwitch(id);
+    if (via && state.entities.get(via)?.state === 'off') return false;
+    return state.entities.get(id)?.state === 'on';
+  }
+
+  function powerCall(id, turnOn) {
+    const target = viaSwitch(id) || id;
+    return [domainOf(target), turnOn ? 'turn_on' : 'turn_off', { entity_id: target }];
+  }
+
+  function setOptimisticPower(id, on) {
+    const via = viaSwitch(id);
+    const sw = via && state.entities.get(via);
+    if (sw) sw.state = on ? 'on' : 'off';
+    const s = state.entities.get(id);
+    if (s && s.state !== 'unavailable') s.state = on ? 'on' : 'off';
+  }
+
   // Entities allowed outside rule rooms: configured domains (and cover classes), minus hidden ones.
   function isShown(id) {
     if (!CONFIG.domains.includes(domainOf(id)) || hiddenEverywhere(id)) return false;
@@ -430,6 +486,9 @@
   }
 
   function displayName(id, areaName) {
+    const t = entText(id);
+    const forced = NAME_OVERRIDES.find((o) => o.all.every((re) => re.test(t)) && !(o.none || []).some((re) => re.test(t)));
+    if (forced) return forced.name;
     const s = state.entities.get(id);
     let name = s?.attributes?.friendly_name || id.split('.')[1].replace(/_/g, ' ');
     if (areaName && name.toLowerCase().startsWith(`${areaName.toLowerCase()} `)) {
@@ -454,6 +513,9 @@
   function entityStatus(id) {
     const s = state.entities.get(id);
     const d = domainOf(id);
+    if (d === 'light' && viaSwitch(id) && !lightOn(id) && state.entities.get(viaSwitch(id))?.state === 'off') {
+      return { text: 'Off', on: false };
+    }
     if (d === 'button' || d === 'input_button') { // buttons report "unknown" until pressed
       return s?.state === 'unavailable' || !s ? { text: 'Offline', on: false, na: true } : { text: 'Press', on: false };
     }
@@ -493,7 +555,7 @@
       return { text: info.short, on: info.tone === 'armed' || info.tone === 'busy', alert: info.tone === 'alert' };
     }
 
-    const on = s.state === 'on';
+    const on = d === 'light' ? lightOn(id) : s.state === 'on';
     if (d === 'light' && on && s.attributes?.brightness != null) {
       return { text: `On · ${Math.round(s.attributes.brightness / 2.55)}%`, on };
     }
@@ -791,6 +853,14 @@
   async function toggleEntity(id) {
     const d = domainOf(id);
     const s = state.entities.get(id);
+    if (d === 'light' && viaSwitch(id)) {
+      const turnOn = !lightOn(id);
+      setOptimisticPower(id, turnOn);
+      refreshVisible();
+      await safely(() => callService(...powerCall(id, turnOn)));
+      schedulePoll(700);
+      return;
+    }
     if (isOffline(s) && s) { toast('Device offline', true); return; }
 
     if (d === 'scene' || d === 'script') {
@@ -812,21 +882,31 @@
   }
 
   // The "All Lights" tile in a room: any light on → turn all off, otherwise turn all on.
-  const roomLights = () => (state.room?.entities || []).filter((id) => domainOf(id) === 'light' && !isOffline(state.entities.get(id)));
+  const roomLights = () => (state.room?.entities || []).filter((id) =>
+    domainOf(id) === 'light' && (!isOffline(state.entities.get(id)) || viaSwitch(id)));
 
   function roomLightsStatus() {
     const lights = roomLights();
-    const on = lights.filter((id) => state.entities.get(id).state === 'on').length;
+    const on = lights.filter(lightOn).length;
     return { text: on ? `${on} of ${lights.length} on` : 'All off', on: on > 0 };
   }
 
   async function toggleRoomLights() {
     const lights = roomLights();
     if (!lights.length) { toast('Lights offline', true); return; }
-    const turnOff = lights.some((id) => state.entities.get(id).state === 'on');
-    for (const id of lights) state.entities.get(id).state = turnOff ? 'off' : 'on'; // optimistic
+    const turnOn = !lights.some(lightOn);
+    const groups = new Map(); // "domain.service" -> entity ids (wall-switch lights go to their switch)
+    for (const id of lights) {
+      const [dom, svc, data] = powerCall(id, turnOn);
+      const k = `${dom}.${svc}`;
+      groups.set(k, [...(groups.get(k) || []), data.entity_id]);
+    }
+    for (const id of lights) setOptimisticPower(id, turnOn);
     refreshVisible();
-    await safely(() => callService('light', turnOff ? 'turn_off' : 'turn_on', { entity_id: lights }));
+    await Promise.all([...groups].map(([k, ids]) => {
+      const [dom, svc] = k.split('.');
+      return safely(() => callService(dom, svc, { entity_id: ids }));
+    }));
     schedulePoll(700);
   }
 
@@ -865,6 +945,13 @@
   function detailModel(id) {
     const s = state.entities.get(id);
     const kind = domainOf(id) === 'climate' ? 'climate' : domainOf(id) === 'cover' ? 'cover' : 'light';
+    if (kind === 'light' && viaSwitch(id) && state.entities.get(viaSwitch(id))?.state === 'off') {
+      return {
+        kind, on: false, viaOff: true, value: 0,
+        min: CONFIG.brightnessStep, max: 100, meterMin: 0, meterMax: 100,
+        step: CONFIG.brightnessStep, unit: '%', caption: 'Off · + to turn on', modes: [], fanModes: [],
+      };
+    }
     if (isOffline(s)) {
       return {
         kind, unavailable: true, on: false, value: 0, min: 0, max: 100, meterMin: 0, meterMax: 100,
@@ -873,7 +960,7 @@
     }
     const a = s.attributes || {};
     if (kind === 'light') {
-      const on = s.state === 'on';
+      const on = lightOn(id);
       const value = on && a.brightness != null ? Math.round(a.brightness / 2.55) : on ? 100 : 0;
       return {
         kind, on, value,
@@ -996,7 +1083,11 @@
     // Optimistic local update so tiles and readout respond instantly.
     const s = state.entities.get(det.id);
     if (s) {
-      if (m.kind === 'light') { s.state = 'on'; s.attributes.brightness = Math.round(v * 2.55); }
+      if (m.kind === 'light') {
+        s.state = 'on';
+        s.attributes.brightness = Math.round(v * 2.55);
+        if (m.viaOff) { det.needSwitchOn = true; setOptimisticPower(det.id, true); }
+      }
       else if (m.kind === 'cover') s.attributes.current_position = v;
       else if (m.range) { s.attributes.target_temp_low = v; s.attributes.target_temp_high = Math.round((v + m.span) * 10) / 10; }
       else s.attributes.temperature = v;
@@ -1014,9 +1105,18 @@
     det.timer = null;
     const { id, value } = det;
     const m = det.model;
-    safely(() => {
+    const needOn = det.needSwitchOn;
+    det.needSwitchOn = false;
+    safely(async () => {
       if (m.kind === 'cover') return callService('cover', 'set_cover_position', { entity_id: id, position: value });
-      if (m.kind === 'light') return callService('light', 'turn_on', { entity_id: id, brightness_pct: value });
+      if (m.kind === 'light') {
+        const via = needOn && viaSwitch(id);
+        if (via) { // power the light via its wall switch first, then give it a moment to come online
+          await callService(domainOf(via), 'turn_on', { entity_id: via });
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+        return callService('light', 'turn_on', { entity_id: id, brightness_pct: value });
+      }
       if (m.range) {
         return callService('climate', 'set_temperature', {
           entity_id: id, target_temp_low: value, target_temp_high: Math.round((value + m.span) * 10) / 10,
@@ -1048,9 +1148,9 @@
     }
 
     if (m.kind === 'light') {
-      if (s) s.state = m.on ? 'off' : 'on';
+      setOptimisticPower(id, !m.on);
       refreshVisible();
-      await safely(() => callService('light', m.on ? 'turn_off' : 'turn_on', { entity_id: id }));
+      await safely(() => callService(...powerCall(id, !m.on)));
     } else {
       if (s) s.state = m.on ? 'off' : climateModes(s.attributes || {})[0] || 'heat';
       refreshVisible();
@@ -1347,7 +1447,7 @@
 
   function startClock() {
     const tick = () => {
-      dom.clock.textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      dom.clock.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
     };
     tick();
     setInterval(tick, 10000);
@@ -1479,24 +1579,29 @@
   const demo = (() => {
     const DEMO_CODE = '1234';
     const AREAS = [
-      { id: 'bathroom', name: 'Bathroom', entities: ['light.bathroom_light', 'light.bathroom_anthom_rf_ir', 'switch.bathroom_motion_sensor_led_indication', 'binary_sensor.bathroom_motion_sensor_occupancy'] },
+      { id: 'bathroom', name: 'Bathroom', entities: ['light.bathroom_light', 'light.bathroom_anthom_rf_ir', 'switch.bathroom_motion_sensor_led_indication', 'binary_sensor.bathroom_motion_sensor_occupancy', 'button.bathroom_motion_sensor_identity'] },
       { id: 'bedroom', name: 'Bedroom', entities: ['light.bedroom_light', 'light.bedroom_human_presence', 'switch.bedroom_echo_show_power', 'button.xenoassist_bedroom_mute', 'button.xenoassist_bedroom_refresh', 'switch.bedroom_fan'] },
       { id: 'bedroom1', name: 'Bedroom1', entities: ['light.bedroom1_light'] },
       { id: 'computer_room', name: 'Computer Room', entities: ['light.computer_room_light', 'switch.computer_room_light_override', 'light.computer_room_anthom_rf_ir'] },
       { id: 'front_yard', name: 'Front Yard', entities: ['switch.front_yard_flood_lamp', 'light.front_yard_porch'] },
-      { id: 'garage', name: 'Garage', entities: ['cover.garage_door', 'light.garage_door_light', 'switch.garage_freezer'] },
+      { id: 'garage', name: 'Garage', entities: ['cover.ratgdov2_5i_f9ed18_door', 'light.ratgdov2_5i_f9ed18_light', 'light.ratgdov2_5i_f9ed18_dry_contact_light', 'switch.garage_freezer'] },
       { id: 'hallway', name: 'Hallway', entities: ['climate.hallway_thermostat', 'light.hallway_light', 'alarm_control_panel.alarmo', 'light.hallway_porch'] },
       { id: 'kitchen', name: 'Kitchen', entities: ['light.kitchen_light', 'light.kitchen_spots', 'switch.kitchen_coffee_machine'] },
       { id: 'laundry', name: 'Laundry Room', entities: ['light.laundry_room_light'] },
       { id: 'living_room', name: 'Living Room', entities: ['light.living_room_front_right', 'light.living_room_back_right', 'light.living_room_front_left', 'light.living_room_back_left', 'switch.living_room_echo_show_power', 'button.xenoassist_living_room_mute', 'button.xenoassist_living_room_refresh'] },
-      { id: 'wall_switch', name: 'Wall Switch - Living room', entities: ['light.wall_switch_living_room_main', 'switch.wall_switch_living_room_fan'] },
+      { id: 'wall_switch', name: 'Wall Switch - Living room', entities: ['light.wall_switch_living_room_main', 'switch.wall_switch_living_room_fan', 'switch.wall_switch_living_room_back_right'] },
       { id: 'lr1', name: 'LIVING-ROOM1', entities: ['light.lr1_node_light'] },
       { id: 'lr2', name: 'LIVING-ROOM2', entities: ['light.lr2_node_light'] },
       { id: 'br2', name: 'Bedroom2', entities: ['light.br2_node_light'] },
       { id: 'backyard', name: 'Back Yard', entities: ['light.back_yard_light'] },
       { id: 'zone4', name: 'Back Yard - Zone 4', entities: ['switch.back_yard_zone_4'] },
     ];
-    const title = (id) => id.split('.')[1].split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+    const NAMES = {
+      'cover.ratgdov2_5i_f9ed18_door': 'ratgdov2.5i f9ed18 Door',
+      'light.ratgdov2_5i_f9ed18_light': 'ratgdov2.5i f9ed18 Light',
+      'light.ratgdov2_5i_f9ed18_dry_contact_light': 'ratgdov2.5i f9ed18 Dry Contact Light',
+    };
+    const title = (id) => NAMES[id] || id.split('.')[1].split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
     const db = new Map();
     const ONOFF_ONLY = ['light.hallway_porch'];
 
