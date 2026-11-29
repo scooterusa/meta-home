@@ -1,3 +1,38 @@
+This is a fork of the original Home Deck project GorgeousBodge repository. The readme from GorgeousBodge is below where it says "Home Deck". 
+
+This fork has been modified and customized for my use, but can be adapted for use by others.
+
+The customizations in this fork are:
+- Cloudflare tunnel support
+- Alarmo support (with working disarm/arm via pin entry)
+- Show specific rooms/areas of interest and hide the rest
+- Show only targeted switches, lights, controls of interest and hide the rest
+- Show thermostat control in Climate and hide it in Hallway (no need to show it twice)
+- Show temperature sensors in Climate tile - Clicking on each icon shows an information page with sensor name and temp in Fahrenheit using whole numbers with 1 decimal place.
+- Provide garage door control with operational status (closing/closed/opening/open), near real time percentage update of opening/closing status
+- Garage Door uses display name of "Garage Door" and not ESP32 name
+- Select sensor entities are showing with click to show info only function
+- iBeacon device location status that shows room location of devices
+- Hide the TV function since it is not necessary for my use requirements
+
+
+Again this fork is customized for my use and home setup. If you wish to use it with your home setup you will need to edit the two files below accordingly
+- app.js
+- api/ha.js
+
+
+
+You will need to also have the following in order to use this fork:
+- Cloudflare service token info. Make sure you have configured your zero trust application policy accordingly first
+- Long Lived access token from Home Assistant.
+
+
+
+
+
+
+
+
 # Home Deck
 
 A Home Assistant dashboard built for **Meta Ray-Ban Display** glasses: a 600×600, dark, high-contrast HUD that you drive with the Neural Band (swipe to move, pinch to select).
